@@ -12,13 +12,13 @@ G Unity⁷ provides a Thunderbird package with Unity's global menu:
 Firefox and Thunderbird (10):
   Firefox: install firefox 159.0.1-1+gu7.1~26.10 from G Unity⁷
   Firefox: install firefox-l10n-cs 159.0.1-1+gu7.1~26.10 from G Unity⁷
-  Firefox: copy /home/dave/snap/firefox/6000/.config/mozilla/firefox to /home/dave/.mozilla/firefox (1 MB)
+  Firefox, user dave: copy /home/dave/snap/firefox/6000/.config/mozilla/firefox to /home/dave/.mozilla/firefox (1 MB)
   Firefox: remove the snap (snapd saves a snapshot of its data)
   Thunderbird: install thunderbird 1:153.8.0esr-1+gu7.1~26.10 from G Unity⁷
   Thunderbird: install thunderbird-l10n-cs 1:153.8.0esr-1+gu7.1~26.10 from G Unity⁷
-  Thunderbird: copy /home/dave/snap/thunderbird/1333/.config/thunderbird to /home/dave/.thunderbird (1 MB)
-  Thunderbird: copy /home/erin/snap/thunderbird/common/.thunderbird to /home/erin/.thunderbird (1 MB)
-  Thunderbird: the snap uses /home/frank/.thunderbird, nothing to copy; make the snap's default profile the default
+  Thunderbird, user dave: copy /home/dave/snap/thunderbird/1333/.config/thunderbird to /home/dave/.thunderbird (1 MB)
+  Thunderbird, user erin: copy /home/erin/snap/thunderbird/common/.thunderbird to /home/erin/.thunderbird (1 MB)
+  Thunderbird, user frank: the snap uses /home/frank/.thunderbird, nothing to copy; make the snap's default profile the default
   Thunderbird: remove the snap (snapd saves a snapshot of its data)
 
 Packages apt will install (2):
@@ -44,13 +44,13 @@ G Unity⁷ provides a Thunderbird package with Unity's global menu:
 Firefox and Thunderbird (10):
   Firefox: install firefox 159.0.1-1+gu7.1~26.10 from G Unity⁷
   Firefox: install firefox-l10n-cs 159.0.1-1+gu7.1~26.10 from G Unity⁷
-  Firefox: copy /home/dave/snap/firefox/6000/.config/mozilla/firefox to /home/dave/.mozilla/firefox (1 MB)
+  Firefox, user dave: copy /home/dave/snap/firefox/6000/.config/mozilla/firefox to /home/dave/.mozilla/firefox (1 MB)
   Firefox: remove the snap (snapd saves a snapshot of its data)
   Thunderbird: install thunderbird 1:153.8.0esr-1+gu7.1~26.10 from G Unity⁷
   Thunderbird: install thunderbird-l10n-cs 1:153.8.0esr-1+gu7.1~26.10 from G Unity⁷
-  Thunderbird: copy /home/dave/snap/thunderbird/1333/.config/thunderbird to /home/dave/.thunderbird (1 MB)
-  Thunderbird: copy /home/erin/snap/thunderbird/common/.thunderbird to /home/erin/.thunderbird (1 MB)
-  Thunderbird: the snap uses /home/frank/.thunderbird, nothing to copy; make the snap's default profile the default
+  Thunderbird, user dave: copy /home/dave/snap/thunderbird/1333/.config/thunderbird to /home/dave/.thunderbird (1 MB)
+  Thunderbird, user erin: copy /home/erin/snap/thunderbird/common/.thunderbird to /home/erin/.thunderbird (1 MB)
+  Thunderbird, user frank: the snap uses /home/frank/.thunderbird, nothing to copy; make the snap's default profile the default
   Thunderbird: remove the snap (snapd saves a snapshot of its data)
 
 Packages apt will install (2):

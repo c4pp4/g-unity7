@@ -13,8 +13,8 @@ Firefox and Thunderbird (6):
   Firefox: not installed
   Thunderbird: install thunderbird 1:153.8.0esr-1+gu7.1~26.10 from G Unity⁷
   Thunderbird: install thunderbird-l10n-cs 1:153.8.0esr-1+gu7.1~26.10 from G Unity⁷
-  Thunderbird: copy /home/alice/snap/thunderbird/common/.thunderbird to /home/alice/.thunderbird (1 MB)
-  Thunderbird: copy /home/bob/snap/thunderbird/common/.thunderbird to /home/bob/.thunderbird (1 MB)
+  Thunderbird, user alice: copy /home/alice/snap/thunderbird/common/.thunderbird to /home/alice/.thunderbird (1 MB)
+  Thunderbird, user bob: copy /home/bob/snap/thunderbird/common/.thunderbird to /home/bob/.thunderbird (1 MB)
   Thunderbird: remove the snap (snapd saves a snapshot of its data)
 
 Packages apt will install (1):
@@ -67,8 +67,8 @@ Both the G Unity⁷ Thunderbird package and the Thunderbird snap are installed:
 
 Firefox and Thunderbird (4):
   Firefox: not installed
-  Thunderbird: /home/alice/snap/thunderbird/common/.thunderbird was copied to /home/alice/.thunderbird before, nothing to copy
-  Thunderbird: copy /home/bob/snap/thunderbird/common/.thunderbird to /home/bob/.thunderbird (1 MB)
+  Thunderbird, user alice: /home/alice/snap/thunderbird/common/.thunderbird was copied to /home/alice/.thunderbird before, nothing to copy
+  Thunderbird, user bob: copy /home/bob/snap/thunderbird/common/.thunderbird to /home/bob/.thunderbird (1 MB)
   Thunderbird: remove the snap (snapd saves a snapshot of its data)
 
 Packages apt will remove: none

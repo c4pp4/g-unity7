@@ -1,4 +1,11 @@
 .TH G-UNITY7-CLEANUP 8 "November 2026" "g-unity7-desktop" "G Unity7"
+.\" Align the text to the left only and do not hyphenate words: justified
+.\" lines put extra spaces between the words. The man macros of groff restore
+.\" the adjustment from AD and the hyphenation from HY at each paragraph.
+.ds AD l
+.nr HY 0
+.ad l
+.nh
 .SH NAME
 g-unity7-cleanup \- remove the Ubuntu Unity packages that G Unity7 replaces
 .SH SYNOPSIS
@@ -98,20 +105,20 @@ and of the owner of each directory in
 .I /home
 (which finds the users of a network directory too), if the home directory is
 accessible, to the profile directory of the package
-.RI ( ~/.mozilla/firefox ,
-.IR ~/.thunderbird ,
+.RI ( \(ti/.mozilla/firefox ,
+.IR \(ti/.thunderbird ,
 or
-.I ~/.config/mozilla/firefox
+.I \(ti/.config/mozilla/firefox
 and
-.I ~/.config/thunderbird
+.I \(ti/.config/thunderbird
 if only they exist, as Firefox and Thunderbird create them when
-.I ~/.mozilla
+.I \(ti/.mozilla
 or
-.I ~/.thunderbird
+.I \(ti/.thunderbird
 does not exist;
 .B XDG_CONFIG_HOME
 is taken to be
-.IR ~/.config ),
+.IR \(ti/.config ),
 as that user, so that a link in a home directory cannot make it change
 anything else. Each copy goes to a temporary directory first and is moved into
 place when it is complete, so that an error, such as a full disk, leaves no
@@ -121,19 +128,19 @@ space and run the script again. If root cannot read a home directory, for
 example a network one, the preview says so, and its snap profiles are not
 copied. The snap profiles in an encrypted home directory that is not mounted
 are not found either. These profiles stay in
-.I ~/snap
+.I \(ti/snap
 when the snap is removed, and the script does not offer them again; copy them
 by hand.
 The snap profiles are taken from where Firefox and Thunderbird look for them:
-.I ~/snap/firefox/common/.mozilla/firefox
+.I \(ti/snap/firefox/common/.mozilla/firefox
 if
-.I ~/snap/firefox/common/.mozilla
+.I \(ti/snap/firefox/common/.mozilla
 exists, and
-.I ~/snap/thunderbird/common/.thunderbird
+.I \(ti/snap/thunderbird/common/.thunderbird
 if it exists, or else from the directory of the installed snap revision,
-.I ~/snap/firefox/<revision>/.config/mozilla/firefox
+.I \(ti/snap/firefox/<revision>/.config/mozilla/firefox
 and
-.IR ~/snap/thunderbird/<revision>/.config/thunderbird ,
+.IR \(ti/snap/thunderbird/<revision>/.config/thunderbird ,
 where Thunderbird 160 creates new profiles.
 If the user already has profiles in the package directory, for example from
 the Ubuntu package used before the snap, the snap profiles are added to them
@@ -153,7 +160,7 @@ from
 .BR about:profiles .
 If the snap profile directory is a link to the package directory, which the
 Thunderbird snap makes when
-.I ~/.thunderbird
+.I \(ti/.thunderbird
 has profiles from the Ubuntu package used before the snap, nothing is copied,
 and the snap's default profile becomes the default profile of the package in
 the same way.
@@ -221,11 +228,9 @@ no longer supports Fcitx 4, so it cannot be selected as an input method, but
 the Dash shows its launchers. G Unity⁷ uses IBus. Fcitx 4 also pulls in the KDE
 Frameworks and the KDE
 .BR systemsettings .
-The image also has Kvantum, the Qt style of the installer, GParted, an
-advanced partition editor
-.RB ( gnome-disk-utility
-does the basic tasks), and the libraries and the snap seeding tool of the
-installer, which it does not remove with Calamares. All packages of the image
+The image also has Kvantum, the Qt style of the installer, and the libraries
+and the snap seeding tool of the installer, which it does not remove with
+Calamares. All packages of the image
 are manually installed. The
 script marks these packages as automatically installed, and autoremove
 removes them unless other packages need them. The script removes
@@ -253,7 +258,7 @@ In the snap, save what is not on a server: export the address books and
 calendars, and copy the local folders (the
 .I Mail/Local Folders
 directory of the profile) out of
-.IR ~/snap/thunderbird ,
+.IR \(ti/snap/thunderbird ,
 which snapd deletes with the snap.
 .IP 2. 4
 Remove the snap with

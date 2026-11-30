@@ -9,7 +9,7 @@ Firefox and Thunderbird (7):
   Firefox: install firefox 159.0.1-1+gu7.1~26.10 from G Unity⁷
   Firefox: install firefox-l10n-cs 159.0.1-1+gu7.1~26.10 from G Unity⁷
   Firefox: install firefox-l10n-pt-br 159.0.1-1+gu7.1~26.10 from G Unity⁷
-  Firefox: copy /home/alice/snap/firefox/common/.mozilla/firefox to /home/alice/.mozilla/firefox (1 MB)
+  Firefox, user alice: copy /home/alice/snap/firefox/common/.mozilla/firefox to /home/alice/.mozilla/firefox (1 MB)
   Firefox: remove the snap (snapd saves a snapshot of its data)
   Thunderbird: unchanged; the G Unity⁷ package 1:153.8.0esr-1+gu7.1~26.10 cannot open the snap profile /home/alice/snap/thunderbird/common/.thunderbird/p.default (last used by Thunderbird 161). It is the ESR, which stays behind the monthly releases of the snap; see NEWER PROFILES in g-unity7-cleanup(8).
 
@@ -34,8 +34,8 @@ Firefox and Thunderbird (7):
   Firefox: install firefox 159.0.1-1+gu7.1~26.10 from G Unity⁷
   Firefox: install firefox-l10n-cs 159.0.1-1+gu7.1~26.10 from G Unity⁷
   Firefox: install firefox-l10n-pt-br 159.0.1-1+gu7.1~26.10 from G Unity⁷
-  Firefox: copy /home/alice/snap/firefox/common/.mozilla/firefox to /home/alice/.mozilla/firefox (1 MB)
-  Firefox: copy /home/carol/snap/firefox/common/.mozilla/firefox to /home/carol/.mozilla/firefox (1 MB)
+  Firefox, user alice: copy /home/alice/snap/firefox/common/.mozilla/firefox to /home/alice/.mozilla/firefox (1 MB)
+  Firefox, user carol: copy /home/carol/snap/firefox/common/.mozilla/firefox to /home/carol/.mozilla/firefox (1 MB)
   Firefox: remove the snap (snapd saves a snapshot of its data)
   Thunderbird: unchanged; the G Unity⁷ package 1:153.8.0esr-1+gu7.1~26.10 cannot open the snap profile /home/alice/snap/thunderbird/common/.thunderbird/p.default (last used by Thunderbird 161). It is the ESR, which stays behind the monthly releases of the snap; see NEWER PROFILES in g-unity7-cleanup(8).
 
@@ -66,8 +66,8 @@ Firefox and Thunderbird (7):
   Firefox: install firefox 159.0.1-1+gu7.1~26.10 from G Unity⁷
   Firefox: install firefox-l10n-cs 159.0.1-1+gu7.1~26.10 from G Unity⁷
   Firefox: install firefox-l10n-pt-br 159.0.1-1+gu7.1~26.10 from G Unity⁷
-  Firefox: copy /home/alice/snap/firefox/common/.mozilla/firefox to /home/alice/.mozilla/firefox (1 MB)
-  Firefox: copy /home/carol/snap/firefox/common/.mozilla/firefox to /home/carol/.mozilla/firefox (1 MB)
+  Firefox, user alice: copy /home/alice/snap/firefox/common/.mozilla/firefox to /home/alice/.mozilla/firefox (1 MB)
+  Firefox, user carol: copy /home/carol/snap/firefox/common/.mozilla/firefox to /home/carol/.mozilla/firefox (1 MB)
   Firefox: remove the snap (snapd saves a snapshot of its data)
   Thunderbird: unchanged; the G Unity⁷ package 1:153.8.0esr-1+gu7.1~26.10 cannot open the snap profile /home/alice/snap/thunderbird/common/.thunderbird/p.default (last used by Thunderbird 161). It is the ESR, which stays behind the monthly releases of the snap; see NEWER PROFILES in g-unity7-cleanup(8).
 
@@ -151,7 +151,7 @@ Firefox and Thunderbird (5):
   Thunderbird: install thunderbird 1:153.8.0esr-1+gu7.1~26.10 from G Unity⁷
   Thunderbird: install thunderbird-l10n-cs 1:153.8.0esr-1+gu7.1~26.10 from G Unity⁷
   Thunderbird: install thunderbird-l10n-pt-br 1:153.8.0esr-1+gu7.1~26.10 from G Unity⁷
-  Thunderbird: copy /home/alice/snap/thunderbird/common/.thunderbird to /home/alice/.thunderbird (1 MB)
+  Thunderbird, user alice: copy /home/alice/snap/thunderbird/common/.thunderbird to /home/alice/.thunderbird (1 MB)
   Thunderbird: remove the snap (snapd saves a snapshot of its data)
 
 Packages apt will install (2):
@@ -183,7 +183,7 @@ Both the G Unity⁷ Thunderbird package and the Thunderbird snap are installed:
   2) Keep the snap as well
 
 Firefox and Thunderbird (2):
-  Thunderbird: copy /home/alice/snap/thunderbird/common/.thunderbird to /home/alice/.thunderbird (1 MB)
+  Thunderbird, user alice: copy /home/alice/snap/thunderbird/common/.thunderbird to /home/alice/.thunderbird (1 MB)
   Thunderbird: remove the snap (snapd saves a snapshot of its data)
 
 Packages apt will remove: none
@@ -212,7 +212,7 @@ Both the G Unity⁷ Thunderbird package and the Thunderbird snap are installed:
   2) Keep the snap as well
 
 Firefox and Thunderbird (2):
-  Thunderbird: /home/alice/snap/thunderbird/common/.thunderbird was copied to /home/alice/.thunderbird before, nothing to copy
+  Thunderbird, user alice: /home/alice/snap/thunderbird/common/.thunderbird was copied to /home/alice/.thunderbird before, nothing to copy
   Thunderbird: remove the snap (snapd saves a snapshot of its data)
 
 Packages apt will remove: none

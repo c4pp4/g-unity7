@@ -8,7 +8,7 @@ Firefox and Thunderbird (5):
   Firefox: unchanged; apt cannot install firefox 159.0.1-1+gu7.2~26.10 from G Unity⁷ (firefox : Depends: libgtk-3-0t64-test-i386 but it is not installable)
   Thunderbird: install thunderbird 1:153.8.0esr-1+gu7.1~26.10 from G Unity⁷
   Thunderbird: install thunderbird-l10n-cs 1:153.8.0esr-1+gu7.1~26.10 from G Unity⁷
-  Thunderbird: add the profiles in /home/ivan/snap/thunderbird/common/.thunderbird to /home/ivan/.config/thunderbird (1 MB) and make the snap's default profile the default
+  Thunderbird, user ivan: add the profiles in /home/ivan/snap/thunderbird/common/.thunderbird to /home/ivan/.config/thunderbird (1 MB) and make the snap's default profile the default
   Thunderbird: remove the snap (snapd saves a snapshot of its data)
 
 Packages apt will install (1):
@@ -36,13 +36,13 @@ G Unity⁷ provides a Thunderbird package with Unity's global menu:
 Firefox and Thunderbird (10):
   Firefox: install firefox 159.0.1-1+gu7.1~26.10 from G Unity⁷
   Firefox: install firefox-l10n-cs 159.0.1-1+gu7.1~26.10 from G Unity⁷
-  Firefox: the profile /home/gina/snap/firefox/common/elsewhere of gina is outside /home/gina/snap/firefox/common/.mozilla/firefox, so it is not copied and is removed with the snap
-  Firefox: add the profiles in /home/gina/snap/firefox/common/.mozilla/firefox to /home/gina/.mozilla/firefox (1 MB) and make the snap's default profile the default
-  Firefox: add the profiles in /home/ivan/snap/firefox/common/.mozilla/firefox to /home/ivan/.config/mozilla/firefox (1 MB) and make the snap's default profile the default
+  Firefox, user gina: the profile /home/gina/snap/firefox/common/elsewhere is outside /home/gina/snap/firefox/common/.mozilla/firefox, so it is not copied and is removed with the snap
+  Firefox, user gina: add the profiles in /home/gina/snap/firefox/common/.mozilla/firefox to /home/gina/.mozilla/firefox (1 MB) and make the snap's default profile the default
+  Firefox, user ivan: add the profiles in /home/ivan/snap/firefox/common/.mozilla/firefox to /home/ivan/.config/mozilla/firefox (1 MB) and make the snap's default profile the default
   Firefox: remove the snap (snapd saves a snapshot of its data)
   Thunderbird: install thunderbird 1:153.8.0esr-1+gu7.1~26.10 from G Unity⁷
   Thunderbird: install thunderbird-l10n-cs 1:153.8.0esr-1+gu7.1~26.10 from G Unity⁷
-  Thunderbird: add the profiles in /home/ivan/snap/thunderbird/common/.thunderbird to /home/ivan/.config/thunderbird (1 MB) and make the snap's default profile the default
+  Thunderbird, user ivan: add the profiles in /home/ivan/snap/thunderbird/common/.thunderbird to /home/ivan/.config/thunderbird (1 MB) and make the snap's default profile the default
   Thunderbird: remove the snap (snapd saves a snapshot of its data)
 
 Packages apt will install (2):
@@ -68,13 +68,13 @@ G Unity⁷ provides a Thunderbird package with Unity's global menu:
 Firefox and Thunderbird (10):
   Firefox: install firefox 159.0.1-1+gu7.1~26.10 from G Unity⁷
   Firefox: install firefox-l10n-cs 159.0.1-1+gu7.1~26.10 from G Unity⁷
-  Firefox: the profile /home/gina/snap/firefox/common/elsewhere of gina is outside /home/gina/snap/firefox/common/.mozilla/firefox, so it is not copied and is removed with the snap
-  Firefox: add the profiles in /home/gina/snap/firefox/common/.mozilla/firefox to /home/gina/.mozilla/firefox (1 MB) and make the snap's default profile the default
-  Firefox: add the profiles in /home/ivan/snap/firefox/common/.mozilla/firefox to /home/ivan/.config/mozilla/firefox (1 MB) and make the snap's default profile the default
+  Firefox, user gina: the profile /home/gina/snap/firefox/common/elsewhere is outside /home/gina/snap/firefox/common/.mozilla/firefox, so it is not copied and is removed with the snap
+  Firefox, user gina: add the profiles in /home/gina/snap/firefox/common/.mozilla/firefox to /home/gina/.mozilla/firefox (1 MB) and make the snap's default profile the default
+  Firefox, user ivan: add the profiles in /home/ivan/snap/firefox/common/.mozilla/firefox to /home/ivan/.config/mozilla/firefox (1 MB) and make the snap's default profile the default
   Firefox: remove the snap (snapd saves a snapshot of its data)
   Thunderbird: install thunderbird 1:153.8.0esr-1+gu7.1~26.10 from G Unity⁷
   Thunderbird: install thunderbird-l10n-cs 1:153.8.0esr-1+gu7.1~26.10 from G Unity⁷
-  Thunderbird: add the profiles in /home/ivan/snap/thunderbird/common/.thunderbird to /home/ivan/.config/thunderbird (1 MB) and make the snap's default profile the default
+  Thunderbird, user ivan: add the profiles in /home/ivan/snap/thunderbird/common/.thunderbird to /home/ivan/.config/thunderbird (1 MB) and make the snap's default profile the default
   Thunderbird: remove the snap (snapd saves a snapshot of its data)
 
 Packages apt will install (2):
@@ -174,7 +174,7 @@ Both the G Unity⁷ Firefox package and the Firefox snap are installed:
   Copy the snap profile for hank and remove the snap (recommended)
 
 Firefox and Thunderbird (2):
-  Firefox: add the profiles in /home/hank/snap/firefox/common/.mozilla/firefox to /home/hank/.mozilla/firefox (1 MB); the default profile stays
+  Firefox, user hank: add the profiles in /home/hank/snap/firefox/common/.mozilla/firefox to /home/hank/.mozilla/firefox (1 MB); the default profile stays
   Firefox: remove the snap (snapd saves a snapshot of its data)
 
 Packages apt will remove: none

@@ -774,18 +774,18 @@ state: g-unity7-desktop g1(a) glib
 
 ### another flavor (no task, no ubuntu-unity-settings): --yes
 Nothing to do. No Ubuntu Unity packages replaced by G Unity⁷ are left.
-state: g-unity7-desktop dup1 dupdep(a) gparted im-config zenity kdialog(a) 
+state: g-unity7-desktop dup1 dupdep(a) qt-style-kvantum im-config zenity kdialog(a) 
 
 ### Ubuntu Unity without the task: --yes
 Replaced by G Unity⁷ or not used by it, to be removed (4):
-  kdialog dup1 ubuntu-unity-settings gparted
+  kdialog dup1 ubuntu-unity-settings qt-style-kvantum
 
 Packages apt will remove (5):
-  dup1* dupdep* gparted* kdialog* ubuntu-unity-settings*
+  dup1* dupdep* kdialog* qt-style-kvantum* ubuntu-unity-settings*
 
 To keep a package, run: sudo g-unity7-cleanup --keep <package>
 The following packages will be REMOVED:
-  dup1* dupdep* gparted* kdialog* ubuntu-unity-settings*
+  dup1* dupdep* kdialog* qt-style-kvantum* ubuntu-unity-settings*
 0 upgraded, 0 newly installed, 5 to remove and 0 not upgraded.
 After this operation, 0 B of additional disk space will be used.
 state: g-unity7-desktop im-config zenity 
@@ -794,15 +794,15 @@ ubuntu-unity
 
 ### again, without ubuntu-unity-settings: --yes --dry-run
 Replaced by G Unity⁷ or not used by it, to be removed (2):
-  dup1 gparted
+  dup1 qt-style-kvantum
 
 Packages apt will remove (3):
-  dup1* dupdep* gparted*
+  dup1* dupdep* qt-style-kvantum*
 
 To keep a package, run: sudo g-unity7-cleanup --keep <package>
-state: g-unity7-desktop dup1 dupdep(a) gparted im-config zenity 
+state: g-unity7-desktop dup1 dupdep(a) qt-style-kvantum im-config zenity 
 
-### --keep gparted --keep dupdep --keep=kdialog, --yes
+### --keep qt-style-kvantum --keep dupdep --keep=kdialog, --yes
 Replaced by G Unity⁷ or not used by it, to be removed (2):
   dup1 ubuntu-unity-settings
 
@@ -817,7 +817,7 @@ The following packages will be REMOVED:
   dup1* ubuntu-unity-settings*
 0 upgraded, 0 newly installed, 2 to remove and 0 not upgraded.
 After this operation, 0 B of additional disk space will be used.
-state: g-unity7-desktop dupdep gparted im-config zenity kdialog 
+state: g-unity7-desktop dupdep qt-style-kvantum im-config zenity kdialog 
 
 ### --keep without a package
 Usage: g-unity7-cleanup [-n|--dry-run] [-y|--yes] [-k|--keep <package>]...
@@ -835,5 +835,5 @@ one, it asks which one to keep.
                         Thunderbird packages
   -k, --keep <package>  neither mark nor remove the package
 [exit 2]
-state: g-unity7-desktop dupdep gparted im-config zenity kdialog 
+state: g-unity7-desktop dupdep qt-style-kvantum im-config zenity kdialog 
 

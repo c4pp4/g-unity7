@@ -207,9 +207,9 @@ group_alternatives() {
 		"Recommends: a2, a3, b2, c2, c3, ubuntu-unity-settings" "Task: ubuntu-unity-desktop"
 	## Only the Ubuntu Unity image installs it
 	mkdeb "${repo}" ubuntu-unity-settings 1 "Task: ubuntu-unity-desktop"
-	## gparted of the image, and kdialog, which apt keeps as an alternative of
+	## qt-style-kvantum of the image, and kdialog, which apt keeps as an alternative of
 	##  "zenity | kdialog" (im-config)
-	mkdeb "${repo}" gparted 1
+	mkdeb "${repo}" qt-style-kvantum 1
 	mkdeb "${repo}" im-config 1 "Depends: zenity | kdialog"
 	mkdeb "${repo}" zenity 1
 	mkdeb "${repo}" kdialog 1
@@ -239,7 +239,7 @@ group_alternatives() {
 	use_repositories "${repo}"
 
 	all=( g-unity7-desktop ubuntu-unity-desktop ubuntu-unity-settings dup1 dupdep tool a1 a2 a2dep a3 b1 b2
-		c2 c3 d1 d2 needs-b2 e1 e2 eapp eapp2 f1 f2 f3 f4 g1 g2 glib gparted im-config zenity kdialog )
+		c2 c3 d1 d2 needs-b2 e1 e2 eapp eapp2 f1 f2 f3 f4 g1 g2 glib qt-style-kvantum im-config zenity kdialog )
 	state_packages=( "${all[@]}" )
 	## setup <manual packages> -- <automatic packages>
 	setup() {
@@ -344,18 +344,18 @@ group_alternatives() {
 	## The packages of the Ubuntu Unity image are removed only on a system from
 	##  it. Installing g-unity7-desktop has removed the task there, but not
 	##  ubuntu-unity-settings, and the first run remembers it.
-	unity=( g-unity7-desktop dup1 gparted im-config zenity -- dupdep kdialog )
+	unity=( g-unity7-desktop dup1 qt-style-kvantum im-config zenity -- dupdep kdialog )
 	setup "${unity[@]}"
 	run "another flavor (no task, no ubuntu-unity-settings): --yes" "${cleanup}" --yes
 	setup ubuntu-unity-settings "${unity[@]}"
 	run "Ubuntu Unity without the task: --yes" "${cleanup}" --yes
 	ls /var/lib/g-unity7
 	echo
-	apt-get install -y -qq --no-install-recommends dup1 gparted >/dev/null 2>&1
-	apt-mark manual dup1 gparted >/dev/null
+	apt-get install -y -qq --no-install-recommends dup1 qt-style-kvantum >/dev/null 2>&1
+	apt-mark manual dup1 qt-style-kvantum >/dev/null
 	run "again, without ubuntu-unity-settings: --yes --dry-run" "${cleanup}" --yes --dry-run
 	setup ubuntu-unity-settings "${unity[@]}"
-	run "--keep gparted --keep dupdep --keep=kdialog, --yes" "${cleanup}" --keep gparted --keep dupdep --keep=kdialog --yes
+	run "--keep qt-style-kvantum --keep dupdep --keep=kdialog, --yes" "${cleanup}" --keep qt-style-kvantum --keep dupdep --keep=kdialog --yes
 	run "--keep without a package" "${cleanup}" --keep
 }
 

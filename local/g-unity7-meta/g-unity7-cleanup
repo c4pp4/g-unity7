@@ -29,9 +29,9 @@
 ##    with them
 ##  - marks the packages of the Ubuntu Unity image that G Unity⁷ does not use
 ##    as automatically installed: Fcitx 4 (im-config no longer supports it, and
-##    G Unity⁷ uses IBus) with the KDE Frameworks it pulls in, Kvantum,
-##    GParted and the libraries of the installer, and removes kdialog, which
-##    apt keeps as an alternative and which keeps KDE Frameworks 6
+##    G Unity⁷ uses IBus) with the KDE Frameworks it pulls in, Kvantum and
+##    the libraries of the installer, and removes kdialog, which apt keeps as
+##    an alternative and which keeps KDE Frameworks 6
 ##  On every system, it then:
 ##  - runs autoremove
 ##  - offers the G Unity⁷ Firefox and Thunderbird packages, which have Unity's
@@ -127,7 +127,6 @@ SNAP_DESKTOP_DIR = "/var/lib/snapd/desktop/applications"
 ##    pulls in through kio, and the KDE Package framework of the installer.
 ##    kdialog, which keeps the KIO of KDE Frameworks 6, is removed below.
 ##  - Kvantum, the Qt style of the installer
-##  - GParted, an advanced tool; gnome-disk-utility does the basic tasks
 ##  - the libraries and the snap seeding tool of the installer, which it does
 ##    not remove with Calamares
 LEFTOVERS = """
@@ -175,8 +174,6 @@ LEFTOVERS = """
     qml6-module-qtquick-window qtspeech5-speechd-plugin sonnet-plugins
     systemsettings
     qt-style-kvantum qt-style-kvantum-l10n qt-style-kvantum-themes
-    gparted gparted-common libatkmm-1.6-1v5 libcairomm-1.0-1v5
-    libgtkmm-3.0-1t64 libpangomm-1.4-1v5 libparted-fs-resize0t64
     libappstreamqt3 libboost-python1.90.0 libcalamares3.3 libkpmcore13
     libyaml-cpp0.9 snapd-seed-glue xdelta3
 """.split()
@@ -1093,31 +1090,34 @@ class Cleanup:
         for mount, kib in need.items():
             self.space_needed[mount] = self.space_needed.get(mount, 0) + kib
         ## The snap's default profile becomes the default, unless the package was
-        ##  already installed and has its own default profile
+        ##  already installed and has its own default profile. The lines of a
+        ##  user name the user.
         for entry in users:
             user, home, src = entry
             dst = dsts[entry]
+            of_user = f"{app}, user {user}"
             ## A profile that the profile manager created elsewhere in the snap
             ##  directory goes with the snap
             for path in moz_absolute_profiles(f"{src}/profiles.ini", f"{home}/snap/{package}/"):
-                self.moz_lines.append(f"{app}: the profile {path} of {user} is outside {src}, so it is not "
-                                      "copied and is removed with the snap")
+                self.moz_lines.append(f"{of_user}: the profile {path} is outside {src}, so it is not copied and "
+                                      "is removed with the snap")
             if entry in copied:
-                self.moz_lines.append(f"{app}: {src} was copied to {dst} before, nothing to copy")
+                self.moz_lines.append(f"{of_user}: {src} was copied to {dst} before, nothing to copy")
                 continue
             self.moz_copy.append((user, src, dst, install_hash, adopt, package))
             size = f" ({in_mb(sizes[entry])})" if entry in sizes else ""
             if entry in shared and not adopt:
-                self.moz_lines.append(f"{app}: the snap uses {dst}, nothing to copy")
+                self.moz_lines.append(f"{of_user}: the snap uses {dst}, nothing to copy")
             elif entry in shared:
-                self.moz_lines.append(f"{app}: the snap uses {dst}, nothing to copy; make the snap's default "
+                self.moz_lines.append(f"{of_user}: the snap uses {dst}, nothing to copy; make the snap's default "
                                       "profile the default")
             elif not os.path.isfile(f"{dst}/profiles.ini"):
-                self.moz_lines.append(f"{app}: copy {src} to {dst}{size}")
+                self.moz_lines.append(f"{of_user}: copy {src} to {dst}{size}")
             elif not adopt:
-                self.moz_lines.append(f"{app}: add the profiles in {src} to {dst}{size}; the default profile stays")
+                self.moz_lines.append(f"{of_user}: add the profiles in {src} to {dst}{size}; the default profile "
+                                      "stays")
             else:
-                self.moz_lines.append(f"{app}: add the profiles in {src} to {dst}{size} and make the snap's "
+                self.moz_lines.append(f"{of_user}: add the profiles in {src} to {dst}{size} and make the snap's "
                                       "default profile the default")
         self.moz_snap_remove.append(package)
         self.moz_lines.append(f"{app}: remove the snap (snapd saves a snapshot of its data)")
