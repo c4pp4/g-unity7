@@ -1,0 +1,42 @@
+# G Unity⁷: additions to the AppArmor profile of transmission-gtk
+#
+# abstractions/transmission-common of Ubuntu denies reading /dev/dri, for
+# gst-plugin-scanner, and transmission-gtk then exits on X11 (LP: #2162539).
+# The rules of abstractions/dri-common with a higher priority override it.
+priority=1 /dev/dri/ r,
+priority=1 /dev/dri/** rw,
+
+# Unity's panel and HUD read the menus and actions that GTK exports for the
+# global menu (add-global-menu-support.patch)
+dbus (receive)
+     bus=session
+     path=/com/transmissionbt/transmission{,/**}
+     interface={org.gtk.Menus,org.gtk.Actions}
+     peer=(label=unconfined),
+dbus (send)
+     bus=session
+     path=/com/transmissionbt/transmission{,/**}
+     interface={org.gtk.Menus,org.gtk.Actions}
+     member=Changed,
+
+# The tray icon (add-appindicator-support.patch): a StatusNotifierItem with a
+# com.canonical.dbusmenu menu, which Unity's panel reads
+dbus (bind)
+     bus=session
+     name=org.kde.StatusNotifierItem-[0-9]*-1,
+dbus (send)
+     bus=session
+     path=/StatusNotifierWatcher
+     interface=org.kde.StatusNotifierWatcher
+     member=RegisterStatusNotifierItem
+     peer=(name=org.kde.StatusNotifierWatcher),
+dbus (receive)
+     bus=session
+     path=/StatusNotifierItem{,/Menu}
+     interface={org.freedesktop.DBus.Properties,org.freedesktop.DBus.Introspectable,com.canonical.dbusmenu}
+     peer=(label=unconfined),
+dbus (send)
+     bus=session
+     path=/StatusNotifierItem/Menu
+     interface={com.canonical.dbusmenu,org.freedesktop.DBus.Properties}
+     member={LayoutUpdated,ItemsPropertiesUpdated,ItemActivationRequested,PropertiesChanged},

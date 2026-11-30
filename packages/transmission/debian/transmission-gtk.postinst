@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+
+# G Unity⁷: load the profile of transmission-gtk again with the rules of
+# /etc/apparmor.d/local/transmission-gtk
+if [ "$1" = "configure" ] && [ -f /etc/apparmor.d/transmission ] \
+	&& command -v apparmor_parser > /dev/null && aa-enabled --quiet 2> /dev/null; then
+	apparmor_parser -r -T -W /etc/apparmor.d/transmission || true
+fi
+
+#DEBHELPER#
