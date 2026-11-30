@@ -479,13 +479,17 @@ group_mozilla() {
 	wait "${sleeper}" 2>/dev/null || true
 
 	## The snap is started while apt installs the package, after the analysis.
-	##  apt runs the hook with sh, which has no exec -a.
+	##  apt runs the hook with sh, which has no exec -a. The directory that the
+	##  image leaves goes although the snap stays, as the message tells the user
+	##  to remove the snap by hand.
 	echo "DPkg::Pre-Invoke { \"bash -c '(exec -a /snap/thunderbird/410/thunderbird sleep 300) >/dev/null 2>&1 &'\"; };" \
 		> /etc/apt/apt.conf.d/99test-start-snap
+	mkdir -p /var/snap/thunderbird/300 /var/snap/thunderbird/410
 	run "Thunderbird snap started during the changes: 1, confirm" bash -c "printf '1\ny\n' | ${cleanup}"
 	rm /etc/apt/apt.conf.d/99test-start-snap
 	pkill -f /snap/thunderbird/ || true
 	echo "-- snaps: $(ls /tmp/snaps | tr '\n' ' ')"
+	echo "-- /var/snap/thunderbird: $(ls /var/snap/thunderbird | tr '\n' ' ')"
 	files "${alice}"/.thunderbird
 	echo
 

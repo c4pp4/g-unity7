@@ -1514,6 +1514,9 @@ class Cleanup:
                 copy_failed.add(name)
         failed, left = [], []
         for name in self.moz_snap_remove:
+            ## Also when the snap stays: snap remove by hand, which the messages
+            ##  below suggest, fails as well while these directories are there
+            snap_orphans_remove(name)
             if name in copy_failed:
                 print(f"g-unity7-cleanup: the {name} snap stays installed, because a copy of its profiles failed; "
                       "fix the error, such as a full disk, and run g-unity7-cleanup again", file=sys.stderr)
@@ -1530,7 +1533,6 @@ class Cleanup:
                       f"and remove it with: sudo snap remove {name}", file=sys.stderr)
                 left.append(name)
                 continue
-            snap_orphans_remove(name)
             if run("snap", "remove", name) == 0:
                 try:
                     os.remove(f"{SWITCH_DIR}/switch-{name}")

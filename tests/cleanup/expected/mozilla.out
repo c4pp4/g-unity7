@@ -175,6 +175,7 @@ g-unity7-cleanup: the thunderbird snap was started; close it and run g-unity7-cl
 state: firefox firefox-l10n-cs firefox-l10n-pt-br thunderbird thunderbird-l10n-cs thunderbird-l10n-pt-br 
 
 -- snaps: thunderbird 
+-- /var/snap/thunderbird: 410 
 
 ### Thunderbird snap stopped, snap remove fails: 1, confirm
 Both the G Unity⁷ Thunderbird package and the Thunderbird snap are installed:
