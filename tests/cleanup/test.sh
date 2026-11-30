@@ -204,7 +204,17 @@ group_alternatives() {
 
 	mkdeb "${repo}" g-unity7-desktop 1 "Recommends: a1 | a2 | a3, b1 | b2, c1 | c2 | c3, d1 | d2, e1 | e2, f1 | f2, f1 | f3, f1 | f4, g1 | g2"
 	mkdeb "${repo}" ubuntu-unity-desktop 1 "Depends: dup1, eapp" \
-		"Recommends: a2, a3, b2, c2, c3, ubuntu-unity-settings" "Task: ubuntu-unity-desktop"
+		"Recommends: a2, a3, b2, c2, c3, ubuntu-unity-settings, lightdm-gtk-greeter, wm1" \
+		"Task: ubuntu-unity-desktop"
+	## Duplicates that apt keeps as an alternative of another relation: wm1 of
+	##  "wm1 | x-window-manager" goes as xfwm4 does, lightdm-gtk-greeter of
+	##  "lightdm-gtk-greeter | lightdm-greeter" (lightdm) stays
+	mkdeb "${repo}" xsession 1 "Depends: wm1 | x-window-manager"
+	mkdeb "${repo}" wm1 1 "Task: ubuntu-unity-desktop"
+	mkdeb "${repo}" wm0 1 "Provides: x-window-manager"
+	mkdeb "${repo}" lightdm 1 "Depends: lightdm-gtk-greeter | lightdm-greeter"
+	mkdeb "${repo}" lightdm-gtk-greeter 1 "Task: ubuntu-unity-desktop"
+	mkdeb "${repo}" unity-greeter 1 "Provides: lightdm-greeter"
 	## Only the Ubuntu Unity image installs it
 	mkdeb "${repo}" ubuntu-unity-settings 1 "Task: ubuntu-unity-desktop"
 	## qt-style-kvantum of the image, and kdialog, which apt keeps as an alternative of
@@ -239,7 +249,8 @@ group_alternatives() {
 	use_repositories "${repo}"
 
 	all=( g-unity7-desktop ubuntu-unity-desktop ubuntu-unity-settings dup1 dupdep tool a1 a2 a2dep a3 b1 b2
-		c2 c3 d1 d2 needs-b2 e1 e2 eapp eapp2 f1 f2 f3 f4 g1 g2 glib qt-style-kvantum im-config zenity kdialog )
+		c2 c3 d1 d2 needs-b2 e1 e2 eapp eapp2 f1 f2 f3 f4 g1 g2 glib qt-style-kvantum im-config zenity kdialog
+		xsession wm1 wm0 lightdm lightdm-gtk-greeter unity-greeter )
 	state_packages=( "${all[@]}" )
 	## setup <manual packages> -- <automatic packages>
 	setup() {
@@ -344,7 +355,8 @@ group_alternatives() {
 	## The packages of the Ubuntu Unity image are removed only on a system from
 	##  it. Installing g-unity7-desktop has removed the task there, but not
 	##  ubuntu-unity-settings, and the first run remembers it.
-	unity=( g-unity7-desktop dup1 qt-style-kvantum im-config zenity -- dupdep kdialog )
+	unity=( g-unity7-desktop dup1 qt-style-kvantum im-config zenity xsession wm1 wm0 lightdm lightdm-gtk-greeter
+		unity-greeter -- dupdep kdialog )
 	setup "${unity[@]}"
 	run "another flavor (no task, no ubuntu-unity-settings): --yes" "${cleanup}" --yes
 	setup ubuntu-unity-settings "${unity[@]}"

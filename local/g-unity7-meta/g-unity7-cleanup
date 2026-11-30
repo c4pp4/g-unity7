@@ -25,8 +25,8 @@
 ##    It marks only the packages that autoremove then removes. The others are
 ##    still needed, for example by another desktop such as ubuntu-desktop.
 ##  - removes the duplicates that apt keeps as an installed alternative of
-##    another relation (lightdm-gtk-greeter, xfwm4) if nothing else is removed
-##    with them
+##    another relation (xfwm4) if nothing else is removed with them, except
+##    lightdm-gtk-greeter (see KEPT_DUPLICATES)
 ##  - marks the packages of the Ubuntu Unity image that G Unity⁷ does not use
 ##    as automatically installed: Fcitx 4 (im-config no longer supports it, and
 ##    G Unity⁷ uses IBus) with the KDE Frameworks it pulls in, Kvantum and
@@ -116,6 +116,13 @@ COPY_MARKER = ".g-unity7-snap-copy"
 ## The free space that a copy leaves at least, in KiB
 SPACE_SPARE = 102400
 SNAP_DESKTOP_DIR = "/var/lib/snapd/desktop/applications"
+## Duplicates that stay. The installer writes greeter-session=lightdm-greeter to
+##  /etc/lightdm/lightdm.conf, which LightDM reads last, so LightDM starts the
+##  greeter of the lightdm-greeter alternative. unity-greeter takes it over with
+##  a higher priority, and ppa-purge replaces unity-greeter with the Ubuntu one,
+##  which leaves the alternative. Without lightdm-gtk-greeter, nothing would
+##  then provide it, and LightDM would not start.
+KEPT_DUPLICATES = {"lightdm-gtk-greeter"}
 ## Packages of the Ubuntu Unity image that G Unity⁷ does not use, on a system
 ##  from that image. All packages of the image are manually installed, so
 ##  autoremove never removes them.
@@ -1309,15 +1316,14 @@ class Cleanup:
             reasons.append(f"{name} ({self.reason[name]})")
 
         ## Duplicates that autoremove keeps as an installed alternative of another
-        ##  relation, such as lightdm-gtk-greeter for lightdm-greeter or xfwm4 for
-        ##  x-window-manager. They are removed if no other package would be
-        ##  removed with them. Alternatives of g-unity7-desktop are left to the
-        ##  choices above.
+        ##  relation, such as xfwm4 for x-window-manager. They are removed if no
+        ##  other package would be removed with them. Alternatives of
+        ##  g-unity7-desktop are left to the choices above.
         of_meta = {name for group in relations(META, "Depends Recommends Suggests") for name in group.split()}
         in_remove, dup_remove = set(), []
         for name in duplicates:
-            if (name in of_meta or name in self.spared or name in autoremoved or name in in_remove
-                    or not installed(name)):
+            if (name in of_meta or name in KEPT_DUPLICATES or name in self.spared or name in autoremoved
+                    or name in in_remove or not installed(name)):
                 continue
             in_remove.add(name)
             if removed_with(name):

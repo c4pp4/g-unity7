@@ -67,10 +67,22 @@ Packages that
 .B ubuntu-unity-desktop
 depends on or recommends and that apt keeps only as an installed alternative
 of another relation, such as
-.B lightdm-gtk-greeter
+.B xfwm4
 for
-.BR lightdm-greeter ,
+.BR x-window-manager ,
 are removed directly if no other package is removed with them.
+.B lightdm-gtk-greeter
+stays: LightDM on the image starts the greeter of the
+.B lightdm-greeter
+alternative, which
+.B unity-greeter
+takes over, and after
+.B ppa-purge
+replaces
+.BR unity-greeter ,
+only
+.B lightdm-gtk-greeter
+provides it.
 The script recognizes such a system by
 .B ubuntu-unity-desktop
 or
