@@ -107,11 +107,24 @@ stay until `sudo apt purge g-unity7-apt-pin`; without the PPA, they change
 nothing.
 
 `ppa-purge` does not reinstall the packages that `g-unity7-cleanup` removed. On
-Ubuntu Unity, reinstall them with its task, then restart:
+Ubuntu Unity, reinstall them with its task, remove the packages that only
+G Unity⁷ needed, then restart:
 
 ```
 sudo apt install ubuntu-unity-desktop
+sudo apt autoremove --purge
 sudo reboot
+```
+
+`apt autoremove` keeps the packages that an installed package depends on,
+recommends or suggests. Eye of GNOME, MATE Terminal and Synaptic therefore
+stay: Nemo suggests Eye of GNOME, libfile-desktopentry-perl recommends a
+terminal, and Software Updater and apt list Synaptic as an alternative and a
+suggestion. Remove the ones you do not want:
+
+```
+sudo apt purge eog mate-terminal synaptic
+sudo apt autoremove --purge
 ```
 
 Before upgrading to the next Ubuntu release, go back to Ubuntu with `ppa-purge`
