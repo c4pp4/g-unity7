@@ -2,16 +2,17 @@
 
 ## Ubuntu series to build for (Launchpad series names), the oldest first. Each
 ##  one that CI uploads has its own approval issue.
-SERIES=( stonking )
+SERIES=( stonking tenacious )
 
 ## Series of SERIES that CI only checks: the Check workflow builds their source
 ##  packages, but they are not uploaded and have no approval issue. A new
 ##  Ubuntu release stays here until its Feature Freeze.
-SERIES_CHECK_ONLY=( )
+SERIES_CHECK_ONLY=( tenacious )
 
 ## Ubuntu version numbers of the series, appended to package versions (~26.10).
 declare -A SERIES_VERSION=(
 	[stonking]=26.10
+	[tenacious]=27.04
 )
 
 ## The gentoo-unity7 commit (or tag) that each series is built from. Empty
@@ -19,6 +20,7 @@ declare -A SERIES_VERSION=(
 ##  series.
 declare -A OVERLAY_REF=(
 	[stonking]=
+	[tenacious]=
 )
 
 ## Launchpad PPAs (owner/name).

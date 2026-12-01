@@ -1,8 +1,6 @@
 OVERLAY_PKG="ehooks/media-plugins/audacious-plugins"
 UBUNTU_SRC="audacious-plugins"
 
-## unity-shortcuts-plugin.patch in packages/audacious-plugins/patches is a
-##  variant for audacious-plugins 4.5. The overlay's patch is for 4.6.
 PATCHES=(
 	unity-shortcuts-plugin.patch
 )
