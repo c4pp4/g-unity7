@@ -138,6 +138,7 @@ config.sh                 series (and those only checked), PPAs, version tag
 packages/<package>/
   package.sh              the port (see below)
   series/<series>.sh      what differs in one series (optional, see below)
+  series/<series>/        Ubuntu variants of overlay patches for one series (they win over patches/)
   patches/                Ubuntu variants of overlay patches (a file with the same name wins;
                           the approval issue reports changes of the overlay patch)
   debian/                 files copied over debian/
@@ -231,10 +232,13 @@ Optional settings:
   apply to a new version yet.
 - `series/<series>.sh` holds what differs in one Ubuntu series, such as a
   patch that only an older series needs. It is loaded after `package.sh` when
-  the package is built for that series, and only the file of that series is
-  part of the input hash. A file for a series that `config.sh` does not have
-  stops the build. Own packages in `local/` can have one too; it is not part
-  of their source package.
+  the package is built for that series. `series/<series>/` holds the Ubuntu
+  variants of overlay patches for that series, such as a patch rebased on a
+  Debian patch that only that series has. They replace the patch of the same
+  name in `patches/` and in the overlay. Only the file and the directory of
+  the series are part of its input hash. A file or directory for a series that
+  `config.sh` does not have stops the build. Own packages in `local/` can have
+  a series file too; it is not part of their source package.
 - `UBUNTU_SERIES` takes the source from an older Ubuntu release when Ubuntu
   has removed it. `DSC_SHA256` is then the SHA256 of its `.dsc`.
 - `DEBIAN_REPLACES` lists the files of `packages/<package>/debian/` that

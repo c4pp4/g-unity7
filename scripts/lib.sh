@@ -229,11 +229,14 @@ input_hash() {
 	local overlay=$1
 	{
 		echo "format ${FORMAT_VERSION}"
-		## Only the series file of this series: a change for another series
-		##  does not build the package again
+		## Only the series file and directory of this series: a change for
+		##  another series does not build the package again
 		(cd "${PKG_DIR}" && find . -type f ! -path './series/*' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
 		if [[ -f ${PKG_DIR}/series/${PKG_SERIES}.sh ]]; then
 			(cd "${PKG_DIR}" && sha256sum series/"${PKG_SERIES}".sh)
+		fi
+		if [[ -d ${PKG_DIR}/series/${PKG_SERIES} ]]; then
+			(cd "${PKG_DIR}" && find series/"${PKG_SERIES}" -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum)
 		fi
 		local declared=${OVERLAY_PKG_DECLARED:-${OVERLAY_PKG:-}} dir
 		if [[ -n ${declared} && -d ${overlay}/${declared}/files ]]; then
@@ -268,19 +271,38 @@ list_packages() {
 
 ## Load the series file of the loaded package, series/<series>.sh, if it has
 ##  one. It holds what differs in that series, such as a patch that only an
-##  older series needs. A file for a series that config.sh does not know stops
-##  the build, so that a typo is not ignored.
+##  older series needs. The directory series/<series>/ holds the port's patches
+##  for that series (see port_patch). A file or directory for a series that
+##  config.sh does not know stops the build, so that a typo is not ignored.
 load_series_file() {
 	local file name
 	for file in "${PKG_DIR}"/series/*; do
 		[[ -e ${file} ]] || continue
 		name=${file##*/}
-		[[ ${name} == *.sh && -n ${SERIES_VERSION[${name%.sh}]:-} ]] \
-			|| die "${file}: not a series of config.sh (series/<series>.sh)."
+		if [[ -d ${file} ]]; then
+			[[ -n ${SERIES_VERSION[${name}]:-} ]] \
+				|| die "${file}: not a series of config.sh (series/<series>/)."
+		else
+			[[ ${name} == *.sh && -n ${SERIES_VERSION[${name%.sh}]:-} ]] \
+				|| die "${file}: not a series of config.sh (series/<series>.sh)."
+		fi
 	done
 	if [[ -f ${PKG_DIR}/series/${PKG_SERIES}.sh ]]; then
 		source "${PKG_DIR}/series/${PKG_SERIES}.sh"
 	fi
+}
+
+## Print the port's file that replaces the overlay patch $1 of the loaded
+##  package, relative to the repository: series/<series>/$1 for the series of
+##  the build, or patches/$1 for all series. Print nothing if the port has none.
+port_patch() {
+	local dir
+	for dir in "series/${PKG_SERIES}" patches; do
+		if [[ -f ${PKG_DIR}/${dir}/$1 ]]; then
+			echo "${PKG_DIR#"${REPO_ROOT}"/}/${dir}/$1"
+			return
+		fi
+	done
 }
 
 ## Load the port packages/$1/package.sh or the own package local/$1/package.sh

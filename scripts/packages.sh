@@ -4,10 +4,11 @@
 ##  derived from another one under its own name (derived), whether it comes
 ##  from an older series (older, with ubuntu_series) or from Debian
 ##  (debian_suite), HOLD (hold), the patches of PATCHES that the port has in
-##  packages/<port>/patches (variants), which replace an overlay patch of the
-##  same name, and the other overlay packages that it follows (follow,
-##  OVERLAY_FOLLOW), for series <series> (default: the first one of SERIES).
-##  With --input <overlay>, also print the input hash.
+##  packages/<port>/patches or series/<series>/ (variants, see port_patch),
+##  which replace an overlay patch of the same name, and the other overlay
+##  packages that it follows (follow, OVERLAY_FOLLOW), for series <series>
+##  (default: the first one of SERIES). With --input <overlay>, also print the
+##  input hash.
 ##
 ## Usage: packages.sh [--series <series>] [--input <overlay>]
 
@@ -31,7 +32,7 @@ done
 		[[ -n ${overlay} ]] && input=$(input_hash "${overlay}")
 		variants=()
 		for name in "${PATCHES[@]}"; do
-			[[ -f ${PKG_DIR}/patches/${name} ]] && variants+=( "${name}" )
+			[[ -n $(port_patch "${name}") ]] && variants+=( "${name}" )
 		done
 		printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "${pkg}" "${SOURCE_NAME}" "${GROUP:-}" \
 			"${LOCAL:-}" "${input}" "${OVERLAY_PKG:-}" "${UBUNTU_SRC:-}" "${UBUNTU_SERIES:-}" \

@@ -533,6 +533,37 @@ elif sys.argv[1] == "ppa-latest":
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("not a series of config.sh", result.stderr)
 
+    def test_series_patches(self):
+        """A patch of the port in packages/<port>/series/<series>/ replaces the
+        overlay patch of the same name and the one in patches/ for that series
+        only, and only counts in the input hash of that series."""
+        with open(os.path.join(self.tmp, "config.sh"), "a") as f:
+            f.write("SERIES+=( tenacious )\nSERIES_VERSION[tenacious]=27.04\n")
+
+        def load(series, command="input_hash overlay"):
+            return subprocess.run(["bash", "-c", f"source scripts/lib.sh; load_package foo {series}; {command}"],
+                                  cwd=self.tmp, capture_output=True, text=True)
+        port = os.path.join(self.tmp, "packages", "foo")
+        self.assertEqual(load("stonking", "port_patch a.patch").stdout, "")
+        os.makedirs(os.path.join(port, "patches"))
+        with open(os.path.join(port, "patches", "a.patch"), "w") as f:
+            f.write("all series\n")
+        before = {s: load(s).stdout for s in ("stonking", "tenacious")}
+        os.makedirs(os.path.join(port, "series", "tenacious"))
+        with open(os.path.join(port, "series", "tenacious", "a.patch"), "w") as f:
+            f.write("tenacious\n")
+        self.assertEqual(load("stonking").stdout, before["stonking"])
+        self.assertNotEqual(load("tenacious").stdout, before["tenacious"])
+        self.assertEqual(load("stonking", "port_patch a.patch").stdout, "packages/foo/patches/a.patch\n")
+        self.assertEqual(load("tenacious", "port_patch a.patch").stdout,
+                         "packages/foo/series/tenacious/a.patch\n")
+        self.assertEqual(load("tenacious", "port_patch b.patch").stdout, "")
+        ## A directory for a series that config.sh does not know stops the build
+        os.makedirs(os.path.join(port, "series", "stoking"))
+        result = load("tenacious")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not a series of config.sh", result.stderr)
+
 
 class AddReview(unittest.TestCase):
     def test_uptodate_drops_the_version_for_review_and_records_failed_builds(self):

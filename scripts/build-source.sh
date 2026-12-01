@@ -279,11 +279,12 @@ add_patch() {
 	fi
 }
 
-## 4. Overlay patches.
+## 4. Overlay patches, or the port's files that replace them (port_patch).
 for name in "${PATCHES[@]}"; do
-	if [[ -f ${PKG_DIR}/patches/${name} ]]; then
-		src="${PKG_DIR}/patches/${name}"
-		origin="${G_UNITY7_URL}/blob/${repo_commit%-dirty}/packages/${pkg}/patches/${name}"
+	port=$(port_patch "${name}")
+	if [[ -n ${port} ]]; then
+		src="${REPO_ROOT}/${port}"
+		origin="${G_UNITY7_URL}/blob/${repo_commit%-dirty}/${port}"
 	else
 		src="${OVERLAY_DIR}/${OVERLAY_PKG}/files/${name}"
 		origin="${OVERLAY_URL}/blob/${overlay_commit%-dirty}/${OVERLAY_PKG}/files/${name}"
@@ -502,7 +503,9 @@ cp "${work}"/dpkg-buildpackage.log "${base_dir}"/out/
 ## 10. Check that every patch applies without fuzz to the unpacked package.
 check="${work}/check"
 dpkg-source --no-check -x --skip-patches "${dsc}" "${check}" >/dev/null || die "Unpacking ${dsc##*/} failed."
-if [[ ${PATCH_MODE} == quilt ]]; then
+## A source without patches, such as zim with only debian/ changes, has no
+##  series file, on which quilt fails.
+if [[ ${PATCH_MODE} == quilt ]] && has_patches "${check}"; then
 	(cd "${check}" && quilt push -a -q --fuzz=0 >/dev/null) || die "The patches of ${dsc##*/} do not apply without fuzz."
 fi
 einfo "Patches apply without fuzz."

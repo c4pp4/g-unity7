@@ -71,10 +71,11 @@ description() {
 	echo "| Patch | Source | Description |"
 	echo "|---|---|---|"
 	for name in "${patch_names[@]}"; do
+		port=$(port_patch "${name}")
 		if [[ ${name} == ebuild-edits.patch ]]; then
 			where="packages/${pkg}/package.sh (src_edit)"
-		elif [[ -f ${PKG_DIR}/patches/${name} ]]; then
-			where="packages/${pkg}/patches/${name}"
+		elif [[ -n ${port} ]]; then
+			where=${port}
 		else
 			where="${OVERLAY_PKG}/files/${name}"
 		fi
