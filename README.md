@@ -153,6 +153,9 @@ scripts/
   lp_write.py             change Launchpad (copy to the main PPA, retry builds)
   lp_login.py             create Launchpad credentials for lp_write.py (public write access only)
   dep3.py                 convert an overlay patch header to a DEP-3 header
+  lib.sh                  functions of the scripts and of package.sh (see below)
+  packages.sh             list the packages as JSON for the workflows
+  deps.txt                packages of the build container
 local/<package>/          own packages (package.sh and the whole source)
 tests/
   scripts/                unit tests of the scripts (python3 -m unittest discover -s tests/scripts)
@@ -161,6 +164,12 @@ tests/
                           discover -s tests/cleanup)
   staging/                apt simulation (check.sh) and a real installation (install.sh) from a PPA
 Containerfile             the build container (Ubuntu of the series)
+.github/workflows/
+  ppa.yml                 build the changed packages, upload them or queue them for review
+  review.yml              update the approval issue and run its commands
+  pr.yml                  check that the patches apply and the sources build
+  tests.yml               the tests above, shellcheck, pyflakes and actionlint
+  install.yml             a real installation from both PPAs every week
 ```
 
 ## Ports: `packages/<package>/package.sh`
@@ -188,7 +197,15 @@ src_edit() {
 ```
 
 The functions can use `FILESDIR` (the overlay's `files/` directory) and
-`BRANDING_DIR`.
+`BRANDING_DIR`, and the functions of `scripts/lib.sh`, such as:
+
+- `rules_add_target` adds a target to `debian/rules` and fails if the target
+  is there already, since make would replace its recipe without a word.
+- `prerm_remove_on_downgrade` removes files of G Unity⁷ that dpkg would keep
+  when a version without the version tag, such as the Ubuntu one after
+  `ppa-purge`, replaces the package.
+- `merge_translations` adds the messages that the source lacks from a tarball
+  of translations.
 
 For `ehooks/<cat>/<pkg>[:<slot>]`, the build picks the ehooks directory for the
 base version the way the overlay does: `firefox-160:rapid` or `firefox-160`
@@ -318,6 +335,10 @@ fixed version arrives.
 
 `pr.yml` checks on every push that the patches of the changed packages still
 apply, those of all packages when the scripts change, and every week.
+`tests.yml` runs the tests when the scripts, the tests, `local/g-unity7-meta`
+or `local/g-unity7-apt-pin` change. `install.yml` installs Ubuntu
+Unity, then `g-unity7-desktop` from each PPA, and runs `g-unity7-cleanup --yes`
+in a container every week.
 
 A local upload signs with the gpg-agent outside the container:
 
