@@ -20,7 +20,9 @@ PATCHES=(
 ##    series (apparmor 6.0.0~alpha1-0ubuntu11 in the development series).
 ##  - the D-Bus messages of the global menu and the tray icon of the patches,
 ##    which the profile, written for GNOME, does not allow.
-##  debian/transmission-gtk.postinst loads the profile again.
+##  debian/transmission-gtk.postinst loads the profile again, and
+##  debian/transmission-gtk.prerm loads it without the file when ppa-purge
+##  replaces this version with the Ubuntu one.
 
 debian_edit() {
 	# 02-pre_pkg_preinst.ehooks: remove StartupWMClass from the installed desktop #

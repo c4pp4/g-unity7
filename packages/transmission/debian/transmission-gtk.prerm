@@ -1,0 +1,15 @@
+#!/bin/sh
+set -e
+
+#DEBHELPER#
+
+# G Unity⁷: load the profile of transmission-gtk again when a version without
+# /etc/apparmor.d/local/transmission-gtk replaces this one, such as the Ubuntu
+# one after ppa-purge. prerm_remove_on_downgrade in package.sh removes the file
+# before #DEBHELPER#, which changes neither the profile in the kernel nor the
+# compiled profile in /var/cache/apparmor: -T compiles it again without the
+# file, -W replaces the cache.
+if [ "$1" = upgrade ] && ! echo "$2" | grep -q "+gu7" && [ -f /etc/apparmor.d/transmission ] \
+	&& command -v apparmor_parser > /dev/null && aa-enabled --quiet 2> /dev/null; then
+	apparmor_parser -r -T -W /etc/apparmor.d/transmission || true
+fi
