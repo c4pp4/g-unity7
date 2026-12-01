@@ -343,8 +343,10 @@ The approval issue also lists the packages whose build failed, those that
 `ppa.yml` could not check (a Launchpad error stops only that package), those
 that are behind Ubuntu or Debian for more than a day, the Mozilla releases that
 Debian has not packaged after three days, and the overlay changes that the
-ports may need, which `/ported` records as checked. A comment announces each
-new item.
+ports may need, which `/ported` records as checked. The overlay changes are in
+the issue of only one series, the first that CI uploads from the overlay's
+master (`OVERLAY_REF` empty), so that two issues do not show the same items.
+A comment announces each new item.
 
 Only `/promote` puts versions into `ppa:c4pp4/g-unity7`, as copies from
 staging. The signing key of the `launchpad` environment could upload there as

@@ -101,20 +101,24 @@ INACTIVE_DAYS = 45
 
 def config(series=""):
     """Return the variables of config.sh for a series, by default the first one
-    of SERIES: the series and its Ubuntu version, all series, the PPAs and the
-    version tag."""
+    of SERIES: the series and its Ubuntu version, all series, the PPAs, the
+    version tag and the series whose issue reports the overlay changes."""
     out = subprocess.run(
         ["bash", "-c", f'source "{REPO_ROOT}/config.sh"; series=${{1:-${{SERIES[0]}}}}; '
          'echo "$series"; echo "${SERIES_VERSION[$series]:-}"; echo "${SERIES[*]}"; '
-         'echo "${SERIES_CHECK_ONLY[*]}"; echo "${PPA_STAGING}"; echo "${PPA_MAIN}"; echo "${VERSION_TAG}"',
+         'echo "${SERIES_CHECK_ONLY[*]}"; echo "${PPA_STAGING}"; echo "${PPA_MAIN}"; echo "${VERSION_TAG}"; '
+         'for s in "${SERIES[@]}"; do [[ -n ${OVERLAY_REF[$s]:-} ]] || printf "%s " "$s"; done; echo',
          "config", series],
         check=True, capture_output=True, text=True).stdout.split("\n")
     if not out[1]:
         sys.exit(f"approve.py: unknown series {out[0]}, see config.sh")
     ## The series with an approval issue: SERIES without SERIES_CHECK_ONLY
     uploaded = [s for s in out[2].split() if s not in out[3].split()]
+    ## The overlay changes go to one issue: that of the first of them that is
+    ##  built from the overlay's master (OVERLAY_REF empty)
+    overlay_series = next((s for s in uploaded if s in out[7].split()), None)
     return {"series": out[0], "version": out[1], "all_series": uploaded, "staging": out[4],
-            "main": out[5], "tag": out[6]}
+            "main": out[5], "tag": out[6], "overlay_series": overlay_series}
 
 
 CONFIG = config()
@@ -471,18 +475,11 @@ def overlay_pkg_dir(path):
     return None
 
 
-def check_drift(state, pkgs):
-    """Find what may need a change of the ports: overlay changes of the ebuilds,
-    ehooks and eclasses that they follow since they were last checked, new
-    packages of the overlay that no port follows and changes of the others, a
-    new version of the seeds of
-    Ubuntu Unity (ubuntu-unity-meta), a source of the archive with the name of a
-    derived source, and a source from an older series that is back in the
-    series (not for a derived source, such as unity-docs from the ubuntu-docs of
-    an older series). Items checked with /ported (state["ported"]) are left out
-    until they change again."""
-    series = CONFIG["series"]
-    ported = state["ported"]
+def overlay_drift(ported, pkgs):
+    """Return the overlay changes that may need a change of the ports: the
+    changes of the ebuilds, ehooks and eclasses that they follow since they
+    were last checked, the new packages of the overlay that no port follows,
+    and the changes of the others."""
     head = overlay_head()
     drift = {}
     followed = {name: follow_patterns(pkg) for name, pkg in pkgs.items()}
@@ -527,6 +524,21 @@ def check_drift(state, pkgs):
             drift["overlay:other"] = {"value": head,
                                       "text": f"[changes since `{base[:7]}`]({url}) of packages that no port "
                                               f"follows: {shown}"}
+    return drift
+
+
+def check_drift(state, pkgs):
+    """Find what may need a change of the ports: the overlay changes (see
+    overlay_drift), only in the issue of CONFIG["overlay_series"], so that two
+    issues do not show the same items; a new version of the seeds of Ubuntu
+    Unity (ubuntu-unity-meta), a source of the archive with the name of a
+    derived source, and a source from an older series that is back in the
+    series (not for a derived source, such as unity-docs from the ubuntu-docs of
+    an older series). Items checked with /ported (state["ported"]) are left out
+    until they change again."""
+    series = CONFIG["series"]
+    ported = state["ported"]
+    drift = overlay_drift(ported, pkgs) if series == CONFIG.get("overlay_series") else {}
 
     seeds, _ = lp.ubuntu_version("ubuntu-unity-meta", series)
     if seeds:

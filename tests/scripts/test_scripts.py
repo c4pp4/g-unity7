@@ -327,6 +327,18 @@ class CheckDrift(unittest.TestCase):
         self.assertIn("1 file since `611f038`", s["drift"]["unity"]["text"])
         self.assertEqual(s["ported"]["ubuntu-unity-meta"], "0.30")
 
+    def test_overlay_changes_only_in_the_issue_of_the_overlay_series(self):
+        """Only the issue of CONFIG["overlay_series"] shows the overlay changes;
+        the issue of another series shows the archive items and its seeds."""
+        self.assertEqual(approve.CONFIG["overlay_series"], approve.CONFIG["all_series"][0])
+        s = state()
+        with mock.patch.dict(approve.CONFIG, series="tenacious", overlay_series="stonking"), \
+                mock.patch.object(approve, "overlay_drift", side_effect=AssertionError("overlay checked")):
+            self.run_check(s, {"ubuntu-unity-meta": ("0.31", "Release"),
+                               "nemo-engrampa": ("1.0-1", "Release")}, new_dirs=["unity-base/new"])
+        self.assertEqual(sorted(s["drift"]), ["archive:nemo-engrampa"])
+        self.assertEqual(s["ported"]["ubuntu-unity-meta"], "0.31")
+
     def test_checked_items_and_new_seeds(self):
         s = state(ported={"unity": "h" * 40, "eclass": "h" * 40, "ubuntu-unity-meta": "0.30",
                           "archive:nemo-engrampa": "Ubuntu has a source `nemo-engrampa` (`1.0-1`), "
