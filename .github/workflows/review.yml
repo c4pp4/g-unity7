@@ -1,6 +1,7 @@
-## The approval issue: update it (the cron asks for every hour, GitHub runs it
-##  a few times a day) and run the commands that the repository owner gives in
-##  its comments (/upload, /reject, /promote, /retry, /ported). Each command
+## The approval issues, one for each series that CI uploads: update them (the
+##  cron asks for every hour, GitHub runs it a few times a day) and run the
+##  commands that the repository owner gives in their comments (/upload,
+##  /reject, /promote, /retry, /ported) for the series of the issue. Each command
 ##  gets only the secrets that it needs: /upload the signing key (environment
 ##  launchpad), /promote and /retry the Launchpad credentials (environment
 ##  launchpad-api), the others none.
@@ -14,7 +15,11 @@ on:
   workflow_dispatch:
     inputs:
       command:
-        description: Command as in an issue comment (empty to only update the issue)
+        description: Command as in an issue comment (empty to only update the issues)
+        required: false
+        default: ''
+      series:
+        description: Series of the command (empty for the first one)
         required: false
         default: ''
 
@@ -29,10 +34,22 @@ defaults:
     shell: bash
 
 jobs:
-  ## Updating the issue needs neither the signing key nor the Launchpad
+  series:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.command == '')
+    runs-on: ubuntu-latest
+    outputs:
+      series: ${{ steps.series.outputs.series }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: series
+        run: echo "series=$(scripts/series.sh --upload)" >> "$GITHUB_OUTPUT"
+
+  ## Updating the issues needs neither the signing key nor the Launchpad
   ##  credentials, so it runs outside the launchpad environment
   refresh:
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.command == '')
+    needs: series
     ## One at a time with the command job and the upload job of ppa.yml, which
     ##  also rewrite the approval issue; queue: max keeps all waiting runs and
     ##  their commands.
@@ -41,6 +58,10 @@ jobs:
       queue: max
     runs-on: ubuntu-latest
     container: ubuntu:26.10
+    strategy:
+      fail-fast: false
+      matrix:
+        series: ${{ fromJSON(needs.series.outputs.series) }}
     permissions:
       contents: read
       issues: write
@@ -53,11 +74,13 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
+          series: ${{ matrix.series }}
           overlay-fetch-depth: 0
       - env:
           GITHUB_TOKEN: ${{ github.token }}
           STAGING_FROZEN: ${{ vars.STAGING_FROZEN }}
-        run: scripts/approve.py refresh
+          SERIES: ${{ matrix.series }}
+        run: scripts/approve.py --series "$SERIES" refresh
 
   ## /upload signs the source packages
   command:
@@ -89,8 +112,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup
+      ## The series of the issue from its series label. The issue from the time
+      ##  with one series has none and belongs to the first series.
+      - id: series
+        env:
+          LABELS: ${{ toJSON(github.event.issue.labels.*.name) }}
+          SERIES_INPUT: ${{ inputs.series }}
+        run: |
+          series=$SERIES_INPUT
+          [ -n "$series" ] || series=$(printf '%s' "$LABELS" | grep -o '"series:[^"]*"' | head -n 1 | tr -d '"' | sed 's/^series://' || true)
+          echo "series=$series" >> "$GITHUB_OUTPUT"
+      - id: setup
+        uses: ./.github/actions/setup
         with:
+          series: ${{ steps.series.outputs.series }}
           overlay-fetch-depth: 0
       - env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -98,7 +133,8 @@ jobs:
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           STAGING_FROZEN: ${{ vars.STAGING_FROZEN }}
           COMMAND: ${{ github.event.comment.body || inputs.command }}
-        run: scripts/approve.py comment "$COMMAND"
+          SERIES: ${{ steps.setup.outputs.series }}
+        run: scripts/approve.py --series "$SERIES" comment "$COMMAND"
 
   ## /promote copies to the main PPA and /retry starts a build, both with the
   ##  Launchpad credentials of the owner
@@ -126,19 +162,32 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup
+      ## The series of the issue from its series label. The issue from the time
+      ##  with one series has none and belongs to the first series.
+      - id: series
+        env:
+          LABELS: ${{ toJSON(github.event.issue.labels.*.name) }}
+          SERIES_INPUT: ${{ inputs.series }}
+        run: |
+          series=$SERIES_INPUT
+          [ -n "$series" ] || series=$(printf '%s' "$LABELS" | grep -o '"series:[^"]*"' | head -n 1 | tr -d '"' | sed 's/^series://' || true)
+          echo "series=$series" >> "$GITHUB_OUTPUT"
+      - id: setup
+        uses: ./.github/actions/setup
         with:
+          series: ${{ steps.series.outputs.series }}
           overlay-fetch-depth: 0
       - env:
           GITHUB_TOKEN: ${{ github.token }}
           LP_CREDENTIALS: ${{ secrets.LP_CREDENTIALS }}
           STAGING_FROZEN: ${{ vars.STAGING_FROZEN }}
           COMMAND: ${{ github.event.comment.body || inputs.command }}
+          SERIES: ${{ steps.setup.outputs.series }}
         run: |
           export LP_CREDENTIALS_FILE=$(mktemp)
           trap 'rm -f "$LP_CREDENTIALS_FILE"' EXIT
           printf '%s\n' "$LP_CREDENTIALS" > "$LP_CREDENTIALS_FILE"
-          scripts/approve.py comment "$COMMAND"
+          scripts/approve.py --series "$SERIES" comment "$COMMAND"
 
   ## /reject, /ported and unknown commands only change the issue
   command-issue:
@@ -165,11 +214,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup
+      ## The series of the issue from its series label. The issue from the time
+      ##  with one series has none and belongs to the first series.
+      - id: series
+        env:
+          LABELS: ${{ toJSON(github.event.issue.labels.*.name) }}
+          SERIES_INPUT: ${{ inputs.series }}
+        run: |
+          series=$SERIES_INPUT
+          [ -n "$series" ] || series=$(printf '%s' "$LABELS" | grep -o '"series:[^"]*"' | head -n 1 | tr -d '"' | sed 's/^series://' || true)
+          echo "series=$series" >> "$GITHUB_OUTPUT"
+      - id: setup
+        uses: ./.github/actions/setup
         with:
+          series: ${{ steps.series.outputs.series }}
           overlay-fetch-depth: 0
       - env:
           GITHUB_TOKEN: ${{ github.token }}
           STAGING_FROZEN: ${{ vars.STAGING_FROZEN }}
           COMMAND: ${{ github.event.comment.body || inputs.command }}
-        run: scripts/approve.py comment "$COMMAND"
+          SERIES: ${{ steps.setup.outputs.series }}
+        run: scripts/approve.py --series "$SERIES" comment "$COMMAND"

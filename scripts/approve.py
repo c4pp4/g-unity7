@@ -106,12 +106,15 @@ def config(series=""):
     out = subprocess.run(
         ["bash", "-c", f'source "{REPO_ROOT}/config.sh"; series=${{1:-${{SERIES[0]}}}}; '
          'echo "$series"; echo "${SERIES_VERSION[$series]:-}"; echo "${SERIES[*]}"; '
-         'echo "${PPA_STAGING}"; echo "${PPA_MAIN}"; echo "${VERSION_TAG}"', "config", series],
+         'echo "${SERIES_CHECK_ONLY[*]}"; echo "${PPA_STAGING}"; echo "${PPA_MAIN}"; echo "${VERSION_TAG}"',
+         "config", series],
         check=True, capture_output=True, text=True).stdout.split("\n")
     if not out[1]:
         sys.exit(f"approve.py: unknown series {out[0]}, see config.sh")
-    return {"series": out[0], "version": out[1], "all_series": out[2].split(), "staging": out[3],
-            "main": out[4], "tag": out[5]}
+    ## The series with an approval issue: SERIES without SERIES_CHECK_ONLY
+    uploaded = [s for s in out[2].split() if s not in out[3].split()]
+    return {"series": out[0], "version": out[1], "all_series": uploaded, "staging": out[4],
+            "main": out[5], "tag": out[6]}
 
 
 CONFIG = config()
@@ -158,7 +161,8 @@ def find_issue():
     """The approval issue of the series is the oldest issue with the label and
     the label of the series. For the first series of SERIES, it is also the
     oldest issue with the label and no series label, from the time with one
-    series; save() adds the series label to it."""
+    series; save() adds the series label to it. The workflows take the series
+    of a command from the label of its issue."""
     issues = [i for i in github("GET", f"/repos/{repo()}/issues?labels={LABEL}&state=all&per_page=100")
               if "pull_request" not in i]
     label = SERIES_LABEL.format(CONFIG["series"])
@@ -166,14 +170,6 @@ def find_issue():
     if not found and CONFIG["series"] == CONFIG["all_series"][0]:
         found = [i for i in issues if not any(n.startswith(SERIES_LABEL.format("")) for n in label_names(i))]
     return min(found, key=lambda i: i["number"]) if found else None
-
-
-def issue_series(labels):
-    """Return the series of an approval issue with these label names: the one
-    of its series label, or the first one of SERIES for an issue without one."""
-    prefix = SERIES_LABEL.format("")
-    names = [n[len(prefix):] for n in labels if n.startswith(prefix)]
-    return names[0] if names else CONFIG["all_series"][0]
 
 
 def ensure_label(name):
@@ -1364,10 +1360,6 @@ def cmd_state(args):
     print(json.dumps(load_state(find_issue())))
 
 
-def cmd_issue_series(args):
-    print(issue_series(json.loads(args.labels)))
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1397,10 +1389,6 @@ def main():
     p = sub.add_parser("comment", help="run the command of a comment")
     p.add_argument("text")
     p.set_defaults(func=cmd_comment)
-
-    p = sub.add_parser("issue-series", help="print the series of an approval issue with these labels")
-    p.add_argument("labels", help="JSON list of the label names of the issue")
-    p.set_defaults(func=cmd_issue_series)
 
     args = parser.parse_args()
     if args.series:

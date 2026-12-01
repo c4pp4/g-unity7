@@ -134,9 +134,10 @@ packages of the new release.
 ## Layout
 
 ```
-config.sh                 series, PPAs, version tag
+config.sh                 series (and those only checked), PPAs, version tag
 packages/<package>/
   package.sh              the port (see below)
+  series/<series>.sh      what differs in one series (optional, see below)
   patches/                Ubuntu variants of overlay patches (a file with the same name wins;
                           the approval issue reports changes of the overlay patch)
   debian/                 files copied over debian/
@@ -147,13 +148,14 @@ scripts/
   run-local.sh            run a script in the Ubuntu build container
   plan.sh                 list packages whose Ubuntu version or input changed
   upload.sh               sign a source package and upload it to staging
-  approve.py              manage the approval issue and its commands
+  approve.py              manage the approval issues and their commands
   lp.py                   query Launchpad (versions, build states)
   lp_write.py             change Launchpad (copy to the main PPA, retry builds)
   lp_login.py             create Launchpad credentials for lp_write.py (public write access only)
   dep3.py                 convert an overlay patch header to a DEP-3 header
   lib.sh                  functions of the scripts and of package.sh (see below)
   packages.sh             list the packages as JSON for the workflows
+  series.sh               list the series as JSON for the workflows
   deps.txt                packages of the build container
 local/<package>/          own packages (package.sh and the whole source)
 tests/
@@ -164,11 +166,12 @@ tests/
   staging/                apt simulation (check.sh) and a real installation (install.sh) from a PPA
 Containerfile             the build container (Ubuntu of the series)
 .github/workflows/
-  ppa.yml                 build the changed packages, upload them or queue them for review
-  review.yml              update the approval issue and run its commands
-  pr.yml                  check that the patches apply and the sources build
+  ppa.yml                 run ppa-series.yml for each series that CI uploads, the oldest first
+  ppa-series.yml          build the changed packages of a series, upload them or queue them for review
+  review.yml              update the approval issues and run their commands
+  pr.yml                  check that the patches apply and the sources build, for each series
   tests.yml               the tests above, shellcheck, pyflakes and actionlint
-  install.yml             a real installation from both PPAs every week
+  install.yml             a real installation from both PPAs every week, for each series
 ```
 
 ## Ports: `packages/<package>/package.sh`
@@ -315,6 +318,15 @@ Nothing reaches users without the owner's approval:
    the command, and `/upload <package>=<version>` only that version.
 3. `g-unity7-apt-pin` keeps the PPA versions on users' systems until a newer
    version is promoted.
+
+Each series in `SERIES` of `config.sh` has its own approval issue (with the
+label `series:<series>`), and a command applies to the series of its issue.
+`ppa.yml` runs the series one after the other, the oldest first, so that a
+package with the same base in two series gets at least the same N in the newer
+one. A series in `SERIES_CHECK_ONLY`, such as a new Ubuntu release before its
+Feature Freeze, is only checked by `pr.yml`: its patches must apply and its
+source packages must build, but nothing is uploaded and it has no approval
+issue.
 
 The approval issue also lists the packages whose build failed, those that
 `ppa.yml` could not check (a Launchpad error stops only that package), those

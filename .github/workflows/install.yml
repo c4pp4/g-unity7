@@ -1,7 +1,8 @@
 ## Install Ubuntu Unity, then g-unity7-desktop from the staging PPA and the
-##  main PPA, and run g-unity7-cleanup --yes, for real in a container once a
-##  week (tests/staging/install.sh). The apt simulation of ppa.yml finds no
-##  file conflicts and no errors of the maintainer scripts.
+##  main PPA, and run g-unity7-cleanup --yes, for real in a container of each
+##  series that CI uploads, once a week (tests/staging/install.sh). The apt
+##  simulation of ppa.yml finds no file conflicts and no errors of the
+##  maintainer scripts.
 name: Install
 
 on:
@@ -17,13 +18,26 @@ defaults:
     shell: bash
 
 jobs:
-  install:
+  series:
     runs-on: ubuntu-latest
-    container: ubuntu:26.10
+    outputs:
+      series: ${{ steps.series.outputs.series }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: series
+        run: echo "series=$(scripts/series.sh --upload)" >> "$GITHUB_OUTPUT"
+
+  install:
+    needs: series
+    runs-on: ubuntu-latest
+    container: ubuntu:${{ matrix.series }}
     timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
+        series: ${{ fromJSON(needs.series.outputs.series) }}
         ppa: [staging, main]
     steps:
       - run: |
@@ -32,4 +46,4 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: tests/staging/install.sh ${{ matrix.ppa }}
+      - run: tests/staging/install.sh ${{ matrix.ppa }} ${{ matrix.series }}

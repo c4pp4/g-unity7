@@ -1,7 +1,13 @@
 # G Unity⁷ build configuration, sourced by the scripts.
 
-## Ubuntu series to build for (Launchpad series names).
+## Ubuntu series to build for (Launchpad series names), the oldest first. Each
+##  one that CI uploads has its own approval issue.
 SERIES=( stonking )
+
+## Series of SERIES that CI only checks: the Check workflow builds their source
+##  packages, but they are not uploaded and have no approval issue. A new
+##  Ubuntu release stays here until its Feature Freeze.
+SERIES_CHECK_ONLY=( )
 
 ## Ubuntu version numbers of the series, appended to package versions (~26.10).
 declare -A SERIES_VERSION=(

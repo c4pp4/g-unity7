@@ -892,8 +892,6 @@ class Series(unittest.TestCase):
         self.assertEqual(self.find("tenacious", [legacy, tenacious]), 5)
         self.assertIsNone(self.find("tenacious", [legacy]))
         self.assertEqual(self.find("stonking", [legacy, self.issue(7, "series:stonking")]), 7)
-        self.assertEqual(approve.issue_series(["approve"]), "stonking")
-        self.assertEqual(approve.issue_series(["approve", "series:tenacious"]), "tenacious")
 
     def test_save_adds_the_series_label_and_the_version(self):
         calls = []
