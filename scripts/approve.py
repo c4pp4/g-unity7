@@ -66,9 +66,10 @@ LP_ERRORS = (urllib.error.URLError, http.client.HTTPException, TimeoutError, Con
 ##  second comment, is tried again only after a 502, 503 or 504.
 GITHUB_PAUSES = (10, 30, 60)
 STATE_ICONS = {"ok": "✅", "building": "⏳", "failed": "❌", "missing": "❔"}
-## The groups in the order of /promote. The packages of a group in GROUP_NEEDS
-##  depend on packages of another group: Firefox and Thunderbird need
-##  g-unity7-apt-pin and the GTK of the desktop group.
+## The groups in the order of /promote. GROUP_NEEDS names the packages that the
+##  members of a group need: Firefox and Thunderbird need g-unity7-apt-pin of
+##  the desktop group and the patched GTK of their own group, which is copied
+##  first.
 GROUP_ORDER = ("desktop", "mozilla", "")
 GROUP_NEEDS = {"mozilla": ("g-unity7-apt-pin", "gtk+3.0")}
 ## The ports that are built from Debian's Firefox and Thunderbird ESR: the issue
@@ -1109,10 +1110,18 @@ def do_promote(state, names, force, pkgs, dry_run=False, before=None):
     incomplete group). A group in GROUP_NEEDS waits for the packages that it
     needs if the main PPA has no version of them. A failed copy stops the rest
     of its group and the packages that need it. With dry_run, nothing is
-    copied."""
+    copied. If Launchpad does not answer for a package, nothing is copied."""
     messages = []
     table = state["promote"]
-    current, _ = promote_rows(pkgs)
+    ## A ✅ row of the table with the same versions in both PPAs is kept
+    ##  without queries, as in the update of the issue: a built and published
+    ##  version stays so. Querying the build and the changelog of each package
+    ##  again took more than 30 minutes before the first promotion, and one
+    ##  HTTP 503 stopped it.
+    current, stale = promote_rows(pkgs, table)
+    if stale:
+        return [f"- Launchpad did not answer for {', '.join(f'`{n}`' for n in stale)}. "
+                "Nothing was copied. Give the command again."]
     waiting = waiting_groups(state, pkgs)
     unavailable = unavailable_members(state, pkgs)
     problems = {}

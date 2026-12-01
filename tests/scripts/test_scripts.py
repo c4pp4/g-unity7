@@ -552,7 +552,7 @@ class Promote(unittest.TestCase):
         return {name: self.row(name, pkg["group"]) for name, pkg in self.pkgs.items()}
 
     def promote(self, table, current, names=(), force=False, dry_run=False, fail=(), pkgs=None,
-                missing=(), failed_builds=None, before=None):
+                missing=(), failed_builds=None, before=None, stale=()):
         pkgs = pkgs or self.pkgs
         s = state(promote=table, failed_builds=failed_builds or {})
         sources = {p["source"]: {"version": "1+gu7.2~26.10"} for n, p in pkgs.items() if n not in missing}
@@ -571,7 +571,7 @@ class Promote(unittest.TestCase):
             copied.append(source)
             return subprocess.CompletedProcess(cmd, 1 if source in fail else 0, stdout="",
                                                stderr="copy error")
-        with mock.patch.object(approve, "promote_rows", return_value=(current, [])), \
+        with mock.patch.object(approve, "promote_rows", return_value=(current, list(stale))), \
                 mock.patch.object(approve.lp, "ppa_sources", return_value=sources), \
                 mock.patch.object(approve.subprocess, "run", side_effect=run):
             messages = approve.do_promote(s, list(names), force, pkgs, dry_run, before)
@@ -644,6 +644,23 @@ class Promote(unittest.TestCase):
         self.assertIn("the table showed this version only after the command", messages[0])
         messages, copied = self.promote(table, self.rows(), names=["hud"], before="2026-11-24T13:00:00Z")
         self.assertEqual(copied, ["hud"])
+
+    def test_a_package_without_an_answer_stops_the_command(self):
+        messages, copied = self.promote(self.rows(), self.rows(), stale=["unity"])
+        self.assertEqual(copied, [])
+        self.assertEqual(messages, ["- Launchpad did not answer for `unity`. Nothing was copied. "
+                                    "Give the command again."])
+
+    def test_the_rows_of_the_table_need_no_queries(self):
+        listings = {"c4pp4/g-unity7-staging": {p["source"]: {"version": "1+gu7.2~26.10"}
+                                               for p in self.pkgs.values()},
+                    "c4pp4/g-unity7": {}}
+        with mock.patch.object(lp, "ppa_sources", side_effect=lambda ppa, series: listings[ppa]), \
+                mock.patch.object(lp, "build_state_of", side_effect=AssertionError("no query")), \
+                mock.patch.object(lp, "changelog_data", side_effect=AssertionError("no query")):
+            messages = approve.do_promote(state(promote=self.rows()), [], False, self.pkgs, dry_run=True)
+        self.assertEqual(len(messages), 5)
+        self.assertTrue(all("would be copied" in m for m in messages))
 
 
 class StateFormat(unittest.TestCase):
