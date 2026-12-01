@@ -292,6 +292,27 @@ load_series_file() {
 	fi
 }
 
+## Change the base of the relations with a G Unity⁷ version, such as
+##  eog (>= 50.3-1a+gu7) and eog (<< 50.3-1a+gu7), in the control files $@ to
+##  the one that RELATION_BASES (series/<series>.sh) gives for their package:
+##  the base of the port in another series. A package that none of the files
+##  has a relation with stops the build, so that an entry is not left over.
+relation_bases() {
+	local package base name pattern file found
+	for package in "${!RELATION_BASES[@]}"; do
+		base=${RELATION_BASES[${package}]}
+		name=$(sed 's/[.+]/\\&/g' <<< "${package}")
+		pattern="(^|[[:space:],|])${name} [(](>=|<<) [^)]*[+]${VERSION_TAG}[)]"
+		found=
+		for file in "$@"; do
+			grep -Eq -- "${pattern}" "${file}" || continue
+			sed -E -i "s#${pattern}#\\1${package} (\\2 ${base}+${VERSION_TAG})#g" "${file}" || return 1
+			found=1
+		done
+		[[ -n ${found} ]] || { ewarn "RELATION_BASES: no relation of ${package} with a ${VERSION_TAG} version."; return 1; }
+	done
+}
+
 ## Print the port's file that replaces the overlay patch $1 of the loaded
 ##  package, relative to the repository: series/<series>/$1 for the series of
 ##  the build, or patches/$1 for all series. Print nothing if the port has none.
@@ -320,6 +341,8 @@ load_package() {
 	OVERLAY_FILES=()
 	OVERLAY_FOLLOW=()
 	DEBIAN_REPLACES=()
+	unset RELATION_BASES
+	declare -gA RELATION_BASES=()
 	unset -f debian_edit src_edit local_prepare
 
 	if [[ -f ${REPO_ROOT}/local/${pkg}/package.sh ]]; then

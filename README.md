@@ -239,6 +239,11 @@ Optional settings:
   the series are part of its input hash. A file or directory for a series that
   `config.sh` does not have stops the build. Own packages in `local/` can have
   a series file too; it is not part of their source package.
+- `RELATION_BASES` in a series file gives the base of a port in that series
+  for the relations with a G Unity⁷ version in `debian/control`, which are
+  written for the first series: `[eog]=50.4-1a` turns `eog (>= 50.3-1a+gu7)`
+  and `eog (<< 50.3-1a+gu7)` into `50.4-1a+gu7`. A package without such a
+  relation stops the build.
 - `UBUNTU_SERIES` takes the source from an older Ubuntu release when Ubuntu
   has removed it. `DSC_SHA256` is then the SHA256 of its `.dsc`.
 - `DEBIAN_REPLACES` lists the files of `packages/<package>/debian/` that

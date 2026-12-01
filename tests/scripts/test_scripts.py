@@ -562,6 +562,33 @@ elif sys.argv[1] == "ppa-latest":
         self.assertEqual(self.plan("1.0-1", older, dict(uptodate, version=older),
                                    sources={"tenacious": "1.0-1a+gu7.5~27.04"}), [])
 
+    def test_relation_bases(self):
+        """RELATION_BASES in series/<series>.sh changes the base of the relations
+        with a G Unity⁷ version for that series only, and a package without
+        such a relation stops the build."""
+        with open(os.path.join(self.tmp, "config.sh"), "a") as f:
+            f.write("SERIES+=( tenacious )\nSERIES_VERSION[tenacious]=27.04\n")
+        series_file = os.path.join(self.tmp, "packages", "foo", "series", "tenacious.sh")
+        os.makedirs(os.path.dirname(series_file))
+        with open(series_file, "w") as f:
+            f.write("RELATION_BASES=(\n\t[eog]=50.4-1a\n)\n")
+        control = os.path.join(self.tmp, "control")
+        text = "Depends: eog (>= 50.3-1a+gu7) | eom,\n libeog (>= 1)\nBreaks: eog (<< 50.3-1a+gu7)\n"
+
+        def edit(series):
+            with open(control, "w") as f:
+                f.write(text)
+            result = subprocess.run(["bash", "-c", f"source scripts/lib.sh; load_package foo {series}; "
+                                     "[[ ${#RELATION_BASES[@]} -eq 0 ]] || relation_bases control"],
+                                    cwd=self.tmp, capture_output=True, text=True)
+            with open(control) as f:
+                return result.returncode, f.read()
+        self.assertEqual(edit("stonking"), (0, text))
+        self.assertEqual(edit("tenacious"), (0, text.replace("50.3-1a", "50.4-1a")))
+        with open(series_file, "w") as f:
+            f.write("RELATION_BASES=(\n\t[eom]=1a\n)\n")
+        self.assertEqual(edit("tenacious")[0], 1)
+
     def test_series_patches(self):
         """A patch of the port in packages/<port>/series/<series>/ replaces the
         overlay patch of the same name and the one in patches/ for that series

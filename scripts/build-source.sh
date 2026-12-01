@@ -256,6 +256,11 @@ fi
 if declare -F debian_edit >/dev/null; then
 	debian_edit || die "debian_edit failed."
 fi
+## The relations with a G Unity⁷ version take the bases of this series
+##  (RELATION_BASES in series/<series>.sh).
+if [[ ${#RELATION_BASES[@]} -gt 0 ]]; then
+	relation_bases debian/control* || die "RELATION_BASES of series/${series}.sh does not match debian/control."
+fi
 
 ## Apply the Ubuntu patches first; the overlay patches go on top of them.
 if [[ ${PATCH_MODE} == quilt ]] && has_patches .; then
