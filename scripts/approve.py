@@ -22,6 +22,8 @@ history since the overlay commits in the state), LP_CREDENTIALS_FILE (for
 """
 
 import argparse
+import base64
+import gzip
 import http.client
 import io
 import json
@@ -36,6 +38,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lp  # noqa: E402
@@ -47,11 +50,17 @@ REPO_ROOT = os.path.dirname(SCRIPTS)
 LABEL = "approve"
 SERIES_LABEL = "series:{}"
 TITLE = "G Unity⁷ approvals"
-STATE_RE = re.compile(r"<!-- g-unity7-state\n(.*?)\n-->", re.S)
-## The format of the state in the issue body
-STATE_VERSION = 1
-## GitHub refuses an issue body of more than 65536 characters
-BODY_WARN = 60000
+## The state in the issue body. An edit in the browser makes the line ends \r\n.
+STATE_RE = re.compile(r"<!-- g-unity7-state\r?\n(.*?)\r?\n-->", re.S)
+## The format of the state in the issue body: 2 is JSON compressed with gzip, in
+##  base64 lines. load_state() also reads 1, plain JSON.
+STATE_VERSION = 2
+## GitHub refuses an issue body of more than 65536 characters. save() shortens
+##  a body longer than BODY_MAX, which leaves a margin: first the texts of the
+##  Reason and Changes columns to SHORT_TEXT characters, then it leaves out the
+##  last lines.
+BODY_MAX = 60000
+SHORT_TEXT = 80
 ## Pause between uploads (seconds).
 UPLOAD_PAUSE = 60
 ## upload.sh tries dput four times with pauses. One try takes up to 10 min, plus
@@ -187,16 +196,33 @@ def ensure_label(name):
                {"name": name, "color": "ededed", "description": "Approval issue of this Ubuntu series"})
 
 
+def encode_state(state):
+    """Return the state for the issue body: JSON compressed with gzip, in base64
+    lines, which base64 -d | gunzip reads. It has a quarter to a half of the
+    characters of the JSON, and a text with --> cannot end the HTML comment
+    around it."""
+    data = json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode()
+    return base64.encodebytes(gzip.compress(data, mtime=0)).decode().rstrip("\n")
+
+
+def decode_state(text):
+    """Return the state from the issue body: compressed (format 2) or plain JSON
+    (format 1)."""
+    if text.lstrip().startswith("{"):
+        return json.loads(text)
+    return json.loads(gzip.decompress(base64.b64decode(text)))
+
+
 def load_state(issue):
     state = {}
     if issue and issue.get("body"):
         match = STATE_RE.search(issue["body"])
         if match:
             try:
-                state = json.loads(match.group(1))
-            except ValueError as error:
-                sys.exit(f"approve.py: the state in the body of issue #{issue['number']} is not valid "
-                         f"JSON ({error}); repair the body")
+                state = decode_state(match.group(1))
+            except (ValueError, OSError, EOFError, zlib.error) as error:
+                sys.exit(f"approve.py: the state in the body of issue #{issue['number']} cannot be read "
+                         f"({error}); repair the body")
     if state.get("version", STATE_VERSION) > STATE_VERSION:
         sys.exit("approve.py: a newer approve.py wrote the state of the issue")
     state["version"] = STATE_VERSION
@@ -667,11 +693,26 @@ def last_commit_time():
 
 ## The issue body.
 
-def render(state, pkgs=None):
-    out = [f"<!-- g-unity7-state\n{json.dumps(state, indent=1, ensure_ascii=False)}\n-->", ""]
+def shorten(text, size):
+    """Return text, or if it is longer than size, its start up to the last whole
+    name (before ", " or "; ") with an ellipsis. A size of None keeps the text."""
+    if size is None or len(text) <= size:
+        return text
+    cut = max(text.rfind(", ", 0, size), text.rfind("; ", 0, size))
+    return (text[:cut + 1] if cut > 0 else text[:size]) + " …"
+
+
+def render(state, pkgs=None, short=False):
+    """Return the issue body: the state and the tables. short shortens the long
+    texts of the Reason and Changes columns (see save)."""
+    size = SHORT_TEXT if short else None
+    out = [f"<!-- g-unity7-state\n{encode_state(state)}\n-->", ""]
     out += ["G Unity⁷ packages waiting for the owner's decision. The `review.yml` workflow "
             "updates the tables a few times a day and after each command. Give commands in "
             "comments.", ""]
+    if short:
+        out += ["**Shortened:** in full, the issue would be longer than GitHub allows, so the long "
+                "texts of the Reason and Changes columns end with “…”.", ""]
 
     if state["foreign"]:
         owner, name = CONFIG["main"].split("/")
@@ -696,7 +737,7 @@ def render(state, pkgs=None):
         out += ["| Package | Version | Reason | Review |", "|---|---|---|---|"]
         for name, r in sorted(state["review"].items()):
             run = f"https://github.com/{repo()}/actions/runs/{r['run_id']}"
-            out.append(f"| `{name}` | `{r['version']}` | {r['reason']} | "
+            out.append(f"| `{name}` | `{r['version']}` | {shorten(r['reason'], size)} | "
                        f"[run summary]({run}) · artifact `{r['artifact']}` |")
         out += ["", "`/upload` uploads all of them to staging, and `/upload <package>…` only the "
                 "given ones; `<package>=<version>` uploads only that version. `/reject <package>…` drops "
@@ -722,7 +763,7 @@ def render(state, pkgs=None):
                 lock = " 🔒" if r["security"] else ""
                 main = f"`{r['main']}`" if r["main"] else "–"
                 out.append(f"| `{name}`{lock} | `{r['staging']}`<br>{main} | "
-                           f"{STATE_ICONS[r['state']]} | {r['changes']} |")
+                           f"{STATE_ICONS[r['state']]} | {shorten(r['changes'], size)} |")
             out.append("")
         out += ["✅ built and published, ⏳ building, ❌ failed, 🔒 security fixes (the changelog "
                 "names a CVE or a Mozilla security advisory since the version in the main PPA). "
@@ -776,11 +817,40 @@ def render(state, pkgs=None):
     return "\n".join(out)
 
 
+def cut_body(body):
+    """Return the start of an issue body that fits BODY_MAX: the whole state and
+    whole lines, with an open code block and details closed, and a note that the
+    rest is left out."""
+    note = ("**The issue ends here:** the rest would make it longer than GitHub allows. "
+            "The comments announce each new item.")
+    lines = body.split("\n")
+    budget = BODY_MAX - len(note) - 20
+    size = keep = 0
+    while keep < len(lines) and size + len(lines[keep]) + 1 <= budget:
+        size += len(lines[keep]) + 1
+        keep += 1
+    if keep <= lines.index("-->"):
+        sys.exit(f"approve.py: the state alone is longer than {BODY_MAX} characters, the issue body "
+                 "cannot keep it")
+    out = lines[:keep]
+    if sum(line.startswith("```") for line in out) % 2:
+        out.append("```")
+    out += ["</details>"] * sum(line.count("<details>") - line.count("</details>") for line in out)
+    return "\n".join(out + ["", note])
+
+
 def save(issue, state, pkgs=None):
-    """Write the state to the issue, and create, close or reopen it."""
+    """Write the state to the issue, and create, close or reopen it. A body
+    longer than BODY_MAX gets shorter texts in its tables, and if that is not
+    enough, loses its last lines; the state stays whole."""
     body = render(state, pkgs)
-    if len(body) > BODY_WARN:
-        print(f"::warning::The issue body has {len(body)} characters; GitHub refuses more than 65536.")
+    if len(body) > BODY_MAX:
+        full = len(body)
+        body = render(state, pkgs, short=True)
+        if len(body) > BODY_MAX:
+            body = cut_body(body)
+        print(f"::warning::The issue body would have {full} characters, more than GitHub allows; "
+              f"it is shortened to {len(body)}.")
     waiting = bool(state["review"] or state["promote"] or state["drift"] or behind_rows(state)
                    or state["foreign"] or state["inactive_days"] >= INACTIVE_DAYS)
     title = f"{TITLE}: Ubuntu {CONFIG['version']}"

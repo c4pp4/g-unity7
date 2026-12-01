@@ -348,6 +348,13 @@ the issue of only one series, the first that CI uploads from the overlay's
 master (`OVERLAY_REF` empty), so that two issues do not show the same items.
 A comment announces each new item.
 
+The issue keeps its state, such as the versions for review and the checked
+items, in a comment at the top of its body: JSON compressed with gzip, in base64
+lines (`base64 -d | gunzip` reads it). GitHub refuses an issue body of more than
+65,536 characters. A longer issue shortens the long texts in its tables, and if
+that is not enough, leaves out its last lines and says so. The state always
+stays whole.
+
 Only `/promote` puts versions into `ppa:c4pp4/g-unity7`, as copies from
 staging. The signing key of the `launchpad` environment could upload there as
 well, so every update of the approval issue checks that each version in the

@@ -794,6 +794,111 @@ class StateFormat(unittest.TestCase):
         self.assertEqual(approve.load_state({"number": 1, "body": body}), s)
         self.assertEqual(s["version"], approve.STATE_VERSION)
 
+    def test_compressed_and_plain_json(self):
+        s = state(review={"unity": {"version": "1+gu7.2~26.10", "base": "1", "input": "abc", "run_id": "1",
+                                    "reason": "a text with --> in it", "artifact": "source-unity"}})
+        body = approve.render(s)
+        lines = approve.STATE_RE.search(body).group(1).split("\n")
+        self.assertNotIn("-->", "".join(lines))
+        self.assertTrue(all(len(line) <= 76 for line in lines))
+        ## Format 1, the plain JSON of the earlier approve.py, and both formats
+        ##  with the line ends of an edit in the browser
+        old = f"<!-- g-unity7-state\n{json.dumps(dict(s, version=1), indent=1, ensure_ascii=False)}\n-->\n\nText"
+        for b in (body, old, body.replace("\n", "\r\n"), old.replace("\n", "\r\n")):
+            self.assertEqual(approve.load_state({"number": 1, "body": b}), s)
+
+    def test_a_state_that_cannot_be_read_stops(self):
+        ## Truncated gzip, no gzip, invalid deflate data, invalid base64, invalid JSON
+        for text in ("H4sIAAAAAAAC/wMA", "AAAA", "H4sIAAAAAAAC//8=", "H4sIx", "{not json"):
+            with self.subTest(text=text), self.assertRaises(SystemExit):
+                approve.load_state({"number": 1, "body": f"<!-- g-unity7-state\n{text}\n-->"})
+
+
+class BodySize(unittest.TestCase):
+    """GitHub refuses an issue body of more than 65536 characters. Above
+    BODY_MAX, save() shortens the texts of the Reason and Changes columns, then
+    leaves out the last lines. The state stays whole."""
+    LONG = "updated: " + ", ".join(f"a-patch-with-a-long-name-{i}.patch" for i in range(8))
+
+    def big_state(self):
+        names = [f"port{i:02}" for i in range(20)]
+        version = {"version": "1-1a+gu7.2~26.10", "base": "1-1a", "input": "1e" * 16}
+        return state(
+            review={n: dict(version, source=n, fingerprint="0f" * 16, run_id="123", artifact=f"source-{n}",
+                            reason=self.LONG, added="2026-12-01T00:00:00Z") for n in names},
+            promote={n: {"source": n, "group": "", "staging": "1-1a+gu7.2~26.10", "main": "1-1a+gu7.1~26.10",
+                         "state": "ok", "builds": [], "changes": self.LONG, "security": False, "shown": ""}
+                     for n in names},
+            drift={n: {"value": "c" * 40, "text": f"[1 file since `abcdef0`](https://example.org): `{n}`"}
+                   for n in names})
+
+    def saved_body(self, s, size):
+        """Return the body that save() writes with BODY_MAX size."""
+        bodies = []
+
+        def github(method, path, data=None, raw=False):
+            bodies.append(data["body"])
+            return {"number": 1}
+        issue = {"number": 1, "labels": [{"name": "approve"}, {"name": "series:stonking"}]}
+        with mock.patch.object(approve, "BODY_MAX", size), \
+                mock.patch.object(approve, "github", side_effect=github), \
+                mock.patch.dict(approve.CONFIG, {"series": "stonking", "version": "26.10"}), \
+                mock.patch("sys.stdout", new_callable=io.StringIO):
+            approve.save(issue, s)
+        self.assertEqual(len(bodies), 1)
+        self.assertLessEqual(len(bodies[0]), size)
+        self.assertEqual(approve.load_state({"number": 1, "body": bodies[0]}), s)
+        return bodies[0]
+
+    def test_a_body_within_the_limit_stays(self):
+        s = self.big_state()
+        full = approve.render(s)
+        self.assertEqual(self.saved_body(s, len(full)), full)
+
+    def test_long_texts_are_shortened(self):
+        s = self.big_state()
+        short = approve.render(s, short=True)
+        self.assertLess(len(short), len(approve.render(s)))
+        body = self.saved_body(s, len(short))
+        self.assertEqual(body, short)
+        self.assertIn("**Shortened:**", body)
+        self.assertNotIn(self.LONG, body)
+        self.assertIn("| updated: a-patch-with-a-long-name-0.patch, a-patch-with-a-long-name-1.patch, … |", body)
+        self.assertEqual(approve.shorten("added: a; updated: b", 12), "added: a; …")
+        self.assertEqual(approve.shorten("rebuild", 3), "reb …")
+
+    def test_then_the_last_lines_are_left_out(self):
+        s = self.big_state()
+        body = self.saved_body(s, len(approve.render(s, short=True)) // 2)
+        self.assertIn("**Shortened:**", body)
+        self.assertTrue(body.endswith("The comments announce each new item."))
+        self.assertNotIn("## Overlay and archive changes to check", body)
+
+    def test_an_open_code_block_and_details_are_closed(self):
+        lines = ["<!-- g-unity7-state", "X", "-->", "", "<details><summary>Test</summary>", "", "```sh",
+                 "first", "second", "```", "</details>", "", "The end."]
+        body = "\n".join(lines)
+        inside = False
+        ## Every cut after the state
+        for size in range(len(body) + 200):
+            with mock.patch.object(approve, "BODY_MAX", size):
+                try:
+                    out = approve.cut_body(body)
+                except SystemExit:
+                    continue
+            self.assertLessEqual(len(out), size)
+            self.assertEqual(out.split("\n")[:3], lines[:3])
+            self.assertEqual(out.count("<details>"), out.count("</details>"))
+            self.assertEqual(sum(line.startswith("```") for line in out.split("\n")) % 2, 0)
+            self.assertTrue(out.endswith("The comments announce each new item."))
+            inside |= "first" in out and "second" not in out
+        self.assertTrue(inside)
+
+    def test_a_state_longer_than_the_limit_stops(self):
+        s = self.big_state()
+        with self.assertRaises(SystemExit):
+            self.saved_body(s, len(approve.encode_state(s)))
+
 
 class PromoteRows(unittest.TestCase):
     def test_kept_row_takes_the_group_of_package_sh(self):
