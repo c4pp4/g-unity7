@@ -4,7 +4,9 @@
 ##  that waits for review or was rejected with the same Ubuntu version and
 ##  input hash is not built again, nor one whose staging version the approval
 ##  issue knows with the same input hash (the last build found it up to date,
-##  or it was uploaded from this input). The staging PPA is listed once, and
+##  or it was uploaded from this input). A package that an older series has
+##  with the same base and a higher N is built again, so that it takes that N
+##  (see build-source.sh). The staging PPA is listed once for each series, and
 ##  the changelog of a version is read only when the issue does not know its
 ##  input hash.
 ##
@@ -58,11 +60,21 @@ state_json=
 listing=
 [[ -n ${force} ]] || listing=$(python3 -I "${REPO_ROOT}"/scripts/lp.py ppa-sources \
 	--ppa "${PPA_STAGING}" --series "${series}")
+## The same for the older series, whose higher N a newer series takes
+declare -A older_listing=()
+if [[ -z ${force} ]]; then
+	for older in "${SERIES[@]}"; do
+		[[ ${older} != "${series}" ]] || break
+		older_listing[${older}]=$(python3 -I "${REPO_ROOT}"/scripts/lp.py ppa-sources \
+			--ppa "${PPA_STAGING}" --series "${older}")
+	done
+fi
 
 ## Print "build" or "skip" for package $1. The reasons go to stderr. It runs in
 ##  a subshell with errexit, so that an error stops only this package.
 decide() {
 	local pkg=$1 base mark= input staging_version staging_base staging section
+	local staging_n older older_version older_n follow=
 	load_package "${pkg}" "${series}"
 	## HOLD in package.sh keeps the latest version in the staging PPA, even with
 	##  --force, for example until an overlay patch applies to a new version.
@@ -88,7 +100,21 @@ decide() {
 	staging_version=$(json_get "${listing}" "${SOURCE_NAME}")
 	staging_base=${staging_version%+"${VERSION_TAG}".*}
 
-	if [[ -n ${staging_version} && ${staging_base} == "${base}${mark}" ]]; then
+	## An older series with the same base and a higher N
+	if [[ ${staging_version} == *+"${VERSION_TAG}".* && ${staging_base} == "${base}${mark}" ]]; then
+		staging_n=${staging_version##*+"${VERSION_TAG}".}
+		staging_n=${staging_n%%~*}
+		for older in "${!older_listing[@]}"; do
+			older_version=$(json_get "${older_listing[${older}]}" "${SOURCE_NAME}")
+			[[ ${older_version} == *+"${VERSION_TAG}".* \
+				&& ${older_version%+"${VERSION_TAG}".*} == "${staging_base}" ]] || continue
+			older_n=${older_version##*+"${VERSION_TAG}".}
+			older_n=${older_n%%~*}
+			[[ ${older_n} -le ${staging_n} ]] || follow="${older_version} in ${older}"
+		done
+	fi
+
+	if [[ -z ${follow} && -n ${staging_version} && ${staging_base} == "${base}${mark}" ]]; then
 		## The approval issue knows the input of the staging version: the last
 		##  build found it up to date with this input, or it was uploaded from it
 		if [[ $(json_get "${state_json}" uptodate "${pkg}" version) == "${staging_version}" \
@@ -113,7 +139,11 @@ decide() {
 			return
 		fi
 	done
-	einfo "${pkg}: build (base ${base}, staging ${staging_version:-none})"
+	if [[ -n ${follow} ]]; then
+		einfo "${pkg}: build (${follow} has a higher N than ${staging_version})"
+	else
+		einfo "${pkg}: build (base ${base}, staging ${staging_version:-none})"
+	fi
 	echo build
 }
 

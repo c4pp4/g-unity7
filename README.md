@@ -284,9 +284,11 @@ To build on another disk, set `BUILD_DIR` or make `build` a symlink;
 
 `<Ubuntu version><mark>+gu7.<N>~<series version>`, for example
 `6.6.4-1a+gu7.1~26.10` and `7.7.1+26.04.20260306-0ubuntu3+gu7.7~26.10`. `N`
-increases when the patches change for the same Ubuntu version. It counts across
-the series, so that the version for a newer series with the same Ubuntu version
-is higher.
+increases when the patches change for the same Ubuntu version. A newer series
+takes at least the `N` of an older one with the same Ubuntu version, and its
+series version sorts higher (`+gu7.7~27.04` after `+gu7.7~26.10`). When an older
+series gets a higher `N`, the newer one is built again with it, so that an
+upgrade to the newer release replaces the packages of the older one.
 
 dpkg sorts letters before `+`. Without the mark, a version built on an Ubuntu
 update such as `6.6.4-1ubuntu0.1` would be lower than the one built on

@@ -242,14 +242,16 @@ def foreign_sources(ppa, origin):
     return sorted(found, key=lambda s: s["created"], reverse=True)
 
 
-def ppa_max_n(source, ppa, base, tag):
+def ppa_max_n(source, ppa, base, tag, series_version=None):
     """Return the highest N of the versions <base>+<tag>.<N>~<series version> of
-    a source in a PPA in any series and state, also deleted, or 0. Launchpad
-    refuses a version that the PPA had. N counts across the series, so that the
-    version for a newer series is higher than for an older one with the same
-    base (+gu7.1~27.04 would be lower than +gu7.7~26.10)."""
+    a source in a PPA in any state, also deleted, or 0: in any series, or only
+    those for series_version. Launchpad refuses a version that the PPA had, and
+    the series version makes the versions of two series differ, so a newer
+    series can take the same N as an older one (+gu7.7~27.04 is higher than
+    +gu7.7~26.10)."""
     params = {"ws.op": "getPublishedSources", "source_name": source, "exact_match": "true"}
-    version_re = re.compile(rf"{re.escape(base)}\+{re.escape(tag)}\.(\d+)~[\d.]+")
+    suffix = re.escape(series_version) if series_version else r"[\d.]+"
+    version_re = re.compile(rf"{re.escape(base)}\+{re.escape(tag)}\.(\d+)~{suffix}")
     highest = 0
     try:
         for entry in collection(ppa_archive(ppa), params):
@@ -308,7 +310,7 @@ def cmd_ppa_latest(args):
 
 
 def cmd_ppa_max_n(args):
-    print(ppa_max_n(args.source, args.ppa, args.base, args.tag))
+    print(ppa_max_n(args.source, args.ppa, args.base, args.tag, args.series_version))
 
 
 def cmd_ppa_sources(args):
@@ -390,11 +392,12 @@ def main():
     p.add_argument("--series", required=True)
     p.set_defaults(func=cmd_ppa_sources)
 
-    p = sub.add_parser("ppa-max-n", help="highest N of a base version in a PPA, in any series and state")
+    p = sub.add_parser("ppa-max-n", help="highest N of a base version in a PPA, in any state")
     p.add_argument("source")
     p.add_argument("--ppa", required=True)
     p.add_argument("--base", required=True)
     p.add_argument("--tag", required=True)
+    p.add_argument("--series-version", help="only the versions for this series version (26.10)")
     p.set_defaults(func=cmd_ppa_max_n)
 
     p = sub.add_parser("build-state", help="build state of a version in a PPA")

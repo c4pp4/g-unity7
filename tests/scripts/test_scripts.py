@@ -452,7 +452,9 @@ if sys.argv[1] == "ubuntu-version":
         sys.exit("lp.py: " + sys.argv[2] + ": The read operation timed out")
     print(os.environ["STUB_BASE"], "Release")
 elif sys.argv[1] == "ppa-sources":
-    print(json.dumps({name: os.environ["STUB_STAGING"] for name in ("foo", "bar")}))
+    series = sys.argv[sys.argv.index("--series") + 1]
+    version = json.loads(os.environ.get("STUB_SOURCES", "{}")).get(series, os.environ["STUB_STAGING"])
+    print(json.dumps({name: version for name in ("foo", "bar")}))
 elif sys.argv[1] == "ppa-latest":
     print(json.dumps({"version": os.environ["STUB_STAGING"], "input": "other"}))
 """
@@ -471,13 +473,16 @@ elif sys.argv[1] == "ppa-latest":
             f.write('OVERLAY_PKG="unity-base/foo"\nUBUNTU_SRC="foo"\n')
         os.makedirs(os.path.join(self.tmp, "overlay"))
 
-    def plan(self, base, staging, uptodate, fail="", packages=(), errors=None):
+    def plan(self, base, staging, uptodate, fail="", packages=(), errors=None, series=None, sources=None,
+             rejected=None):
         state_file = os.path.join(self.tmp, "state.json")
         with open(state_file, "w") as f:
-            json.dump({"uptodate": {"foo": uptodate}}, f)
+            json.dump({"uptodate": {"foo": uptodate}, "rejected": {"foo": rejected} if rejected else {}}, f)
         env = dict(os.environ, OVERLAY_DIR=os.path.join(self.tmp, "overlay"), STUB_BASE=base,
-                   STUB_STAGING=staging, STUB_FAIL=fail)
+                   STUB_STAGING=staging, STUB_FAIL=fail, STUB_SOURCES=json.dumps(sources or {}))
         args = [os.path.join(self.tmp, "scripts", "plan.sh"), "--state", state_file]
+        if series:
+            args += ["--series", series]
         if errors:
             args += ["--errors", errors]
         out = subprocess.run(args + list(packages), env=env, capture_output=True, text=True, check=True).stdout
@@ -532,6 +537,30 @@ elif sys.argv[1] == "ppa-latest":
         result = load("stonking")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("not a series of config.sh", result.stderr)
+
+    def test_a_newer_series_takes_the_higher_n_of_an_older_one(self):
+        """A package that an older series has with the same base and a higher N
+        is built again for the newer series (build-source.sh gives it that N),
+        unless it was rejected there with this input."""
+        with open(os.path.join(self.tmp, "config.sh"), "a") as f:
+            f.write("SERIES+=( tenacious )\nSERIES_VERSION[tenacious]=27.04\n")
+        load = "source scripts/lib.sh; load_package foo tenacious; input_hash overlay"
+        input_hash = subprocess.run(["bash", "-c", load], cwd=self.tmp, capture_output=True, text=True,
+                                    check=True).stdout.strip()
+        newer = "1.0-1a+gu7.1~27.04"
+        uptodate = {"version": newer, "base": "1.0-1", "input": input_hash}
+
+        def plan(older, **kwargs):
+            return self.plan("1.0-1", newer, uptodate, series="tenacious", sources={"stonking": older}, **kwargs)
+        self.assertEqual(plan("1.0-1a+gu7.1~26.10"), [])
+        self.assertEqual(plan("1.0-1a+gu7.2~26.10"), ["foo"])
+        ## Another base in the older series does not count
+        self.assertEqual(plan("1.0-0a+gu7.5~26.10"), [])
+        self.assertEqual(plan("1.0-1a+gu7.2~26.10", rejected={"base": "1.0-1", "input": input_hash}), [])
+        ## The oldest series does not follow a newer one
+        older = "1.0-1a+gu7.1~26.10"
+        self.assertEqual(self.plan("1.0-1", older, dict(uptodate, version=older),
+                                   sources={"tenacious": "1.0-1a+gu7.5~27.04"}), [])
 
     def test_series_patches(self):
         """A patch of the port in packages/<port>/series/<series>/ replaces the
@@ -742,6 +771,20 @@ class PromoteRows(unittest.TestCase):
         self.assertEqual(rows["nemo-engrampa"]["group"], "desktop")
         self.assertEqual(old["nemo-engrampa"]["group"], "")
         self.assertEqual(stale, [])
+
+
+class PpaMaxN(unittest.TestCase):
+    def test_in_any_series_or_in_one(self):
+        """N in any series, or only in the versions for one series version,
+        which a newer series uses so that it can take the N of an older one."""
+        entries = [{"source_package_version": v} for v in
+                   ("1.0-1a+gu7.3~26.10", "1.0-1a+gu7.7~27.04", "1.0-2a+gu7.9~26.10", "1.0-1a+gu7.8")]
+        with mock.patch.object(lp, "collection", return_value=entries), \
+                mock.patch.object(lp, "ppa_archive", return_value="archive"):
+            self.assertEqual(lp.ppa_max_n("foo", "c4pp4/x", "1.0-1a", "gu7"), 7)
+            self.assertEqual(lp.ppa_max_n("foo", "c4pp4/x", "1.0-1a", "gu7", "26.10"), 3)
+            self.assertEqual(lp.ppa_max_n("foo", "c4pp4/x", "1.0-1a", "gu7", "27.04"), 7)
+            self.assertEqual(lp.ppa_max_n("foo", "c4pp4/x", "1.0-1a", "gu7", "27.10"), 0)
 
 
 class DebianVersion(unittest.TestCase):

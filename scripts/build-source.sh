@@ -381,6 +381,22 @@ mark=
 [[ -n ${LOCAL:-} || -n ${DEBIAN_SUITE:-} || -n ${UBUNTU_SERIES:-} ]] || mark=$(version_mark "${ubuntu_version}")
 marked=${ubuntu_version}${mark}
 suffix_re="^(.*)\+${VERSION_TAG}\.([0-9]+)~[0-9.]+$"
+## A newer series takes at least the N of an older one with the same base, as
+##  its series version sorts higher (+gu7.7~27.04 after +gu7.7~26.10): an
+##  upgrade to it then replaces the package of the older series. When an older
+##  series gets a higher N, the newer one is built again with that N, also if
+##  nothing changed in it (plan.sh).
+older_n=0
+for older in "${SERIES[@]}"; do
+	[[ ${older} != "${series}" ]] || break
+	older_version=$(json_get "$(python3 -I "${REPO_ROOT}"/scripts/lp.py ppa-latest "${SOURCE_NAME}" \
+		--ppa "${PPA_STAGING}" --series "${older}")" version)
+	[[ ${older_version} =~ ${suffix_re} && ${BASH_REMATCH[1]} == "${marked}" ]] || continue
+	if [[ ${BASH_REMATCH[2]} -gt ${older_n} ]]; then
+		older_n=${BASH_REMATCH[2]}
+		einfo "${SOURCE_NAME} ${older_version} in ${older}: N is at least ${older_n}."
+	fi
+done
 n=1
 needs_review=1
 if [[ ${staging_version} =~ ${suffix_re} ]]; then
@@ -388,7 +404,7 @@ if [[ ${staging_version} =~ ${suffix_re} ]]; then
 	staging_n=${BASH_REMATCH[2]}
 	[[ ${staging_fingerprint} == "${fingerprint}" ]] && needs_review=
 	if [[ ${staging_base} == "${marked}" ]]; then
-		if [[ -z ${needs_review} && -z ${force} ]]; then
+		if [[ -z ${needs_review} && -z ${force} && ${staging_n} -ge ${older_n} ]]; then
 			einfo "${SOURCE_NAME} ${staging_version} in ${PPA_STAGING} is up to date."
 			cat > "${base_dir}"/result.env <<-EOF
 				STATUS=uptodate
@@ -406,10 +422,12 @@ if [[ ${staging_version} =~ ${suffix_re} ]]; then
 	fi
 fi
 ## Launchpad refuses a version that the staging PPA had, also a deleted one,
-##  which ppa-latest does not show. N counts across the series.
+##  which ppa-latest does not show. The series version makes the versions of
+##  two series differ, so only this series counts.
 used_n=$(python3 -I "${REPO_ROOT}"/scripts/lp.py ppa-max-n "${SOURCE_NAME}" --ppa "${PPA_STAGING}" \
-	--base "${marked}" --tag "${VERSION_TAG}")
+	--base "${marked}" --tag "${VERSION_TAG}" --series-version "${series_version}")
 [[ ${used_n} -lt ${n} ]] || n=$(( used_n + 1 ))
+[[ ${n} -ge ${older_n} ]] || n=${older_n}
 version="${marked}+${VERSION_TAG}.${n}~${series_version}"
 
 ## "Changes since" compares with the version that users have from the main PPA.
