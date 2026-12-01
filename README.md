@@ -18,8 +18,7 @@ changed in the overlay is included in the next package version automatically.
 
 ## Installing
 
-The packages are for amd64. Until the first packages are promoted from the
-staging PPA (see Uploading and promoting), `ppa:c4pp4/g-unity7` is empty.
+The packages are for amd64.
 
 On Ubuntu 26.10 (Ubuntu Unity or any other flavor):
 
