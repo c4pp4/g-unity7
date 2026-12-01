@@ -17,6 +17,7 @@ while [[ $# -gt 0 ]]; do
 		--mode) mode=$2; shift 2 ;;
 		--out) out=$2; shift 2 ;;
 		--package) pkg=$2; shift 2 ;;
+		--series) series=$2; shift 2 ;;
 		--overlay-pkg) overlay_pkg=$2; shift 2 ;;
 		--overlay-commit) overlay_commit=$2; shift 2 ;;
 		--) shift; break ;;
@@ -24,7 +25,7 @@ while [[ $# -gt 0 ]]; do
 	esac
 done
 patch_names=( "$@" )
-load_package "${pkg}"
+load_package "${pkg}" "${series:-}"
 ## The ehooks directory that build-source.sh picked for the base version.
 [[ -n ${overlay_pkg:-} ]] && OVERLAY_PKG=${overlay_pkg}
 

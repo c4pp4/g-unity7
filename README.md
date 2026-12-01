@@ -226,6 +226,12 @@ Optional settings:
 - `HOLD` stops building the package and keeps its latest version in the
   staging PPA. Its value says why, such as an overlay patch that does not
   apply to a new version yet.
+- `series/<series>.sh` holds what differs in one Ubuntu series, such as a
+  patch that only an older series needs. It is loaded after `package.sh` when
+  the package is built for that series, and only the file of that series is
+  part of the input hash. A file for a series that `config.sh` does not have
+  stops the build. Own packages in `local/` can have one too; it is not part
+  of their source package.
 - `UBUNTU_SERIES` takes the source from an older Ubuntu release when Ubuntu
   has removed it. `DSC_SHA256` is then the SHA256 of its `.dsc`.
 - `DEBIAN_REPLACES` lists the files of `packages/<package>/debian/` that
@@ -356,7 +362,8 @@ Wine. `tests/staging/check.sh` checks it once the PPA has these builds.
 
 ## GitHub setup
 
-- The `approve` label. The approval issue is found by this label.
+- The `approve` label. Each series in `config.sh` has its own approval issue
+  with this label and the label `series:<series>`, which `approve.py` creates.
 - The `launchpad` environment for the uploads (`ppa.yml` and `/upload`), with
   deployment branches limited to `master`:
   - secrets `GPG_PRIVATE_KEY` (only the signing subkey:

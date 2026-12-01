@@ -509,6 +509,30 @@ elif sys.argv[1] == "ppa-latest":
         with self.assertRaises(subprocess.CalledProcessError):
             self.plan("1.0-2", "1.0-1+gu7.1~26.10", {}, fail="foo bar")
 
+    def test_series_file(self):
+        """packages/<port>/series/<series>.sh is loaded after package.sh, and only
+        the file of the series counts in its input hash."""
+        with open(os.path.join(self.tmp, "config.sh"), "a") as f:
+            f.write("SERIES+=( tenacious )\nSERIES_VERSION[tenacious]=27.04\n")
+
+        def load(series, command="input_hash overlay"):
+            return subprocess.run(["bash", "-c", f"source scripts/lib.sh; load_package foo {series}; {command}"],
+                                  cwd=self.tmp, capture_output=True, text=True)
+        before = {s: load(s).stdout for s in ("stonking", "tenacious")}
+        os.makedirs(os.path.join(self.tmp, "packages", "foo", "series"))
+        with open(os.path.join(self.tmp, "packages", "foo", "series", "stonking.sh"), "w") as f:
+            f.write("PATCHES+=( old.patch )\n")
+        self.assertNotEqual(load("stonking").stdout, before["stonking"])
+        self.assertEqual(load("tenacious").stdout, before["tenacious"])
+        self.assertEqual(load("stonking", 'echo "${PATCHES[*]}"').stdout, "old.patch\n")
+        self.assertEqual(load("tenacious", 'echo "${PATCHES[*]}"').stdout, "\n")
+        ## A file for a series that config.sh does not know stops the build
+        with open(os.path.join(self.tmp, "packages", "foo", "series", "stoking.sh"), "w") as f:
+            f.write("")
+        result = load("stonking")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not a series of config.sh", result.stderr)
+
 
 class AddReview(unittest.TestCase):
     def test_uptodate_drops_the_version_for_review_and_records_failed_builds(self):
@@ -844,6 +868,72 @@ class MainWatch(unittest.TestCase):
                 mock.patch("sys.stderr", new=io.StringIO()):
             approve.check_main(s)
         self.assertEqual(list(s["foreign"]), ["hud 2+gu7.1~26.10 stonking"])
+
+
+class Series(unittest.TestCase):
+    """Each series has its own approval issue, with the labels approve and
+    series:<series>. The issue from the time with one series, without a series
+    label, belongs to the first series."""
+    ALL = {"all_series": ["stonking", "tenacious"]}
+
+    @staticmethod
+    def issue(number, *labels):
+        return {"number": number, "labels": [{"name": n} for n in ("approve", *labels)]}
+
+    def find(self, series, issues):
+        with mock.patch.dict(approve.CONFIG, dict(self.ALL, series=series)), \
+                mock.patch.object(approve, "github", return_value=issues):
+            found = approve.find_issue()
+        return found and found["number"]
+
+    def test_find_issue(self):
+        legacy, tenacious = self.issue(1), self.issue(5, "series:tenacious")
+        self.assertEqual(self.find("stonking", [legacy, tenacious]), 1)
+        self.assertEqual(self.find("tenacious", [legacy, tenacious]), 5)
+        self.assertIsNone(self.find("tenacious", [legacy]))
+        self.assertEqual(self.find("stonking", [legacy, self.issue(7, "series:stonking")]), 7)
+        self.assertEqual(approve.issue_series(["approve"]), "stonking")
+        self.assertEqual(approve.issue_series(["approve", "series:tenacious"]), "tenacious")
+
+    def test_save_adds_the_series_label_and_the_version(self):
+        calls = []
+
+        def github(method, path, data=None, raw=False):
+            calls.append((method, path, data))
+            if method == "GET":
+                raise urllib.error.HTTPError(path, 404, "Not Found", {}, io.BytesIO())
+            return {"number": 1}
+        with mock.patch.dict(approve.CONFIG, dict(self.ALL, series="stonking", version="26.10")), \
+                mock.patch.object(approve, "github", side_effect=github), \
+                mock.patch.object(approve, "repo", return_value="c4pp4/g-unity7"):
+            approve.save(self.issue(1), state())
+            self.assertEqual(calls[0][:2], ("GET", "/repos/c4pp4/g-unity7/labels/series%3Astonking"))
+            self.assertEqual(calls[1][0], "POST")
+            self.assertEqual(calls[1][2]["name"], "series:stonking")
+            self.assertEqual(calls[2][0], "PATCH")
+            self.assertEqual(calls[2][2]["title"], "G Unity⁷ approvals: Ubuntu 26.10")
+            self.assertEqual(calls[2][2]["labels"], ["approve", "series:stonking"])
+            ## With the label, only the issue is updated
+            calls.clear()
+            approve.save(self.issue(1, "series:stonking"), state())
+            self.assertEqual([c[0] for c in calls], ["PATCH"])
+            self.assertNotIn("labels", calls[0][2])
+
+    def test_unknown_series(self):
+        with self.assertRaises(SystemExit):
+            approve.config("nosuchseries")
+        self.assertEqual(approve.config()["series"], approve.CONFIG["all_series"][0])
+
+    def test_the_main_ppa_check_shows_the_versions_of_the_series(self):
+        found = [dict(MainWatch.FOUND[0], series=series) for series in ("stonking", "tenacious", "resolute")]
+        for series, expected in (("stonking", ["hud 2+gu7.1~26.10 resolute", "hud 2+gu7.1~26.10 stonking"]),
+                                 ("tenacious", ["hud 2+gu7.1~26.10 tenacious"])):
+            s = state()
+            with mock.patch.dict(approve.CONFIG, dict(self.ALL, series=series)), \
+                    mock.patch.object(lp, "foreign_sources", return_value=found), \
+                    mock.patch("sys.stdout", new=io.StringIO()):
+                approve.check_main(s)
+            self.assertEqual(sorted(s["foreign"]), expected)
 
 
 class ChangedLines(unittest.TestCase):

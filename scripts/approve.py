@@ -1,8 +1,9 @@
 #!/usr/bin/python3 -I
-"""Manage the G Unity⁷ approval issue: versions waiting for review before the
-upload to the staging PPA, versions waiting for promotion to the main PPA,
-builds that are behind Ubuntu and Debian, overlay and archive changes for the
-ports, and the commands given in its comments.
+"""Manage the G Unity⁷ approval issue of a series: versions waiting for review
+before the upload to the staging PPA, versions waiting for promotion to the
+main PPA, builds that are behind Ubuntu and Debian, overlay and archive changes
+for the ports, and the commands given in its comments. Each series in
+config.sh has its own issue, with the labels approve and series:<series>.
 
 Commands (in comments by the repository owner):
   /upload [<package>[=<version>]...]
@@ -32,6 +33,7 @@ import tempfile
 import time
 import traceback
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 
@@ -40,7 +42,10 @@ import lp  # noqa: E402
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(SCRIPTS)
+## The approval issues have the label LABEL. The issue of a series also has
+##  the label SERIES_LABEL, and its title ends with the Ubuntu version.
 LABEL = "approve"
+SERIES_LABEL = "series:{}"
 TITLE = "G Unity⁷ approvals"
 STATE_RE = re.compile(r"<!-- g-unity7-state\n(.*?)\n-->", re.S)
 ## The format of the state in the issue body
@@ -94,13 +99,19 @@ DRIFT_INTERVAL = 24 * 60 * 60
 INACTIVE_DAYS = 45
 
 
-def config():
-    """Return the variables of config.sh."""
+def config(series=""):
+    """Return the variables of config.sh for a series, by default the first one
+    of SERIES: the series and its Ubuntu version, all series, the PPAs and the
+    version tag."""
     out = subprocess.run(
-        ["bash", "-c", f'source "{REPO_ROOT}/config.sh"; '
-         'echo "${SERIES[0]}"; echo "${PPA_STAGING}"; echo "${PPA_MAIN}"; echo "${VERSION_TAG}"'],
+        ["bash", "-c", f'source "{REPO_ROOT}/config.sh"; series=${{1:-${{SERIES[0]}}}}; '
+         'echo "$series"; echo "${SERIES_VERSION[$series]:-}"; echo "${SERIES[*]}"; '
+         'echo "${PPA_STAGING}"; echo "${PPA_MAIN}"; echo "${VERSION_TAG}"', "config", series],
         check=True, capture_output=True, text=True).stdout.split("\n")
-    return {"series": out[0], "staging": out[1], "main": out[2], "tag": out[3]}
+    if not out[1]:
+        sys.exit(f"approve.py: unknown series {out[0]}, see config.sh")
+    return {"series": out[0], "version": out[1], "all_series": out[2].split(), "staging": out[3],
+            "main": out[4], "tag": out[5]}
 
 
 CONFIG = config()
@@ -139,11 +150,41 @@ def repo():
     return os.environ["GITHUB_REPOSITORY"]
 
 
+def label_names(issue):
+    return {label["name"] for label in issue.get("labels", [])}
+
+
 def find_issue():
-    """The approval issue is the oldest issue with the label."""
+    """The approval issue of the series is the oldest issue with the label and
+    the label of the series. For the first series of SERIES, it is also the
+    oldest issue with the label and no series label, from the time with one
+    series; save() adds the series label to it."""
     issues = [i for i in github("GET", f"/repos/{repo()}/issues?labels={LABEL}&state=all&per_page=100")
               if "pull_request" not in i]
-    return min(issues, key=lambda i: i["number"]) if issues else None
+    label = SERIES_LABEL.format(CONFIG["series"])
+    found = [i for i in issues if label in label_names(i)]
+    if not found and CONFIG["series"] == CONFIG["all_series"][0]:
+        found = [i for i in issues if not any(n.startswith(SERIES_LABEL.format("")) for n in label_names(i))]
+    return min(found, key=lambda i: i["number"]) if found else None
+
+
+def issue_series(labels):
+    """Return the series of an approval issue with these label names: the one
+    of its series label, or the first one of SERIES for an issue without one."""
+    prefix = SERIES_LABEL.format("")
+    names = [n[len(prefix):] for n in labels if n.startswith(prefix)]
+    return names[0] if names else CONFIG["all_series"][0]
+
+
+def ensure_label(name):
+    """Create the label if the repository does not have it yet."""
+    try:
+        github("GET", f"/repos/{repo()}/labels/{urllib.parse.quote(name, safe='')}")
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        github("POST", f"/repos/{repo()}/labels",
+               {"name": name, "color": "ededed", "description": "Approval issue of this Ubuntu series"})
 
 
 def load_state(issue):
@@ -175,7 +216,7 @@ def comment(issue, text):
 ## Packages and Launchpad.
 
 def packages():
-    out = subprocess.run([f"{SCRIPTS}/packages.sh", "--input", overlay_dir()],
+    out = subprocess.run([f"{SCRIPTS}/packages.sh", "--series", CONFIG["series"], "--input", overlay_dir()],
                          check=True, capture_output=True, text=True).stdout
     return {p["name"]: p for p in json.loads(out)}
 
@@ -287,10 +328,14 @@ def check_main(state):
     """Record the versions in the main PPA that /promote did not copy from
     staging: an upload signed with the key of the launchpad environment, or a
     copy from another archive. The scripts never do either, and
-    unattended-upgrades installs them on the users' systems. A Launchpad error
-    keeps the items of the last check."""
+    unattended-upgrades installs them on the users' systems. Each issue shows
+    those of its series, the issue of the first series also those of a series
+    that config.sh does not have. A Launchpad error keeps the items of the last
+    check."""
     try:
-        found = lp.foreign_sources(CONFIG["main"], CONFIG["staging"])
+        found = [s for s in lp.foreign_sources(CONFIG["main"], CONFIG["staging"])
+                 if s["series"] == CONFIG["series"]
+                 or (CONFIG["series"] == CONFIG["all_series"][0] and s["series"] not in CONFIG["all_series"])]
     except LP_ERRORS:
         traceback.print_exc()
         print("::warning::The check of the main PPA failed. Its section keeps the items of the last check.")
@@ -730,13 +775,20 @@ def save(issue, state, pkgs=None):
         print(f"::warning::The issue body has {len(body)} characters; GitHub refuses more than 65536.")
     waiting = bool(state["review"] or state["promote"] or state["drift"] or behind_rows(state)
                    or state["foreign"] or state["inactive_days"] >= INACTIVE_DAYS)
+    title = f"{TITLE}: Ubuntu {CONFIG['version']}"
+    label = SERIES_LABEL.format(CONFIG["series"])
     if not issue:
         if not waiting:
             return None
+        ensure_label(label)
         issue = github("POST", f"/repos/{repo()}/issues",
-                       {"title": TITLE, "body": body, "labels": [LABEL]})
+                       {"title": title, "body": body, "labels": [LABEL, label]})
         return issue
-    update = {"title": TITLE, "body": body, "state": "open" if waiting else "closed"}
+    update = {"title": title, "body": body, "state": "open" if waiting else "closed"}
+    ## The issue from the time with one series gets the series label
+    if label not in label_names(issue):
+        ensure_label(label)
+        update["labels"] = sorted(label_names(issue) | {LABEL, label})
     return github("PATCH", f"/repos/{repo()}/issues/{issue['number']}", update)
 
 
@@ -1312,9 +1364,15 @@ def cmd_state(args):
     print(json.dumps(load_state(find_issue())))
 
 
+def cmd_issue_series(args):
+    print(issue_series(json.loads(args.labels)))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--series", default="", help="the series of the issue (default: the first one "
+                                                     "of SERIES in config.sh)")
     sub = parser.add_subparsers(required=True)
 
     p = sub.add_parser("refresh", help="update the issue")
@@ -1340,7 +1398,13 @@ def main():
     p.add_argument("text")
     p.set_defaults(func=cmd_comment)
 
+    p = sub.add_parser("issue-series", help="print the series of an approval issue with these labels")
+    p.add_argument("labels", help="JSON list of the label names of the issue")
+    p.set_defaults(func=cmd_issue_series)
+
     args = parser.parse_args()
+    if args.series:
+        CONFIG.update(config(args.series))
     args.func(args)
 
 

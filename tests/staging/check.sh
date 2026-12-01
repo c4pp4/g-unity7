@@ -17,19 +17,22 @@
 ##  install (Multi-Arch: same needs the same version for each architecture).
 ##
 ##    podman run --rm -v "$PWD":/work:ro,Z docker.io/library/ubuntu:26.10 \
-##      /work/tests/staging/check.sh [staging|main]
+##      /work/tests/staging/check.sh [staging|main] [<series>]
+##
+##  The series is the first one of SERIES in config.sh by default.
 
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
 work=$(cd "$(dirname "$0")"/../.. && pwd)
 # shellcheck source=../../config.sh
 source "${work}"/config.sh
-series=${SERIES[0]}
 which=${1:-staging}
+series=${2:-${SERIES[0]}}
+[[ -n ${SERIES_VERSION[${series}]:-} ]] || { echo "check.sh: unknown series ${series}" >&2; exit 2; }
 case ${which} in
 	staging) ppa=${PPA_STAGING} ;;
 	main) ppa=${PPA_MAIN} ;;
-	*) echo "usage: check.sh [staging|main]" >&2; exit 2 ;;
+	*) echo "usage: check.sh [staging|main] [<series>]" >&2; exit 2 ;;
 esac
 owner=${ppa%/*} name=${ppa#*/}
 ## Packages that g-unity7-desktop must not install

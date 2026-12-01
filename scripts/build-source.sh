@@ -40,7 +40,7 @@ OVERLAY_DIR=$(realpath "${OVERLAY_DIR:-${REPO_ROOT}/../gentoo-unity7}")
 grep -Fqsx "gentoo-unity7" "${OVERLAY_DIR}"/profiles/repo_name \
 	|| die "gentoo-unity7 overlay not found in ${OVERLAY_DIR}; set OVERLAY_DIR."
 
-load_package "${pkg}"
+load_package "${pkg}" "${series}"
 
 ## For debian_edit and src_edit, as in the ebuild (FILESDIR is set once the
 ##  base version has picked the ehooks directory).
@@ -134,7 +134,7 @@ if [[ -n ${LOCAL:-} ]]; then
 	## 1.-2. Own package: the source is local/<package> without package.sh, and
 	##  its base version comes from its debian/changelog.
 	mkdir -p "${tree}" "${work}"/debian.orig
-	(cd "${PKG_DIR}" && tar --exclude=./package.sh -cf - .) | (cd "${tree}" && tar -xf -)
+	(cd "${PKG_DIR}" && tar --exclude=./package.sh --exclude=./series -cf - .) | (cd "${tree}" && tar -xf -)
 	sed -i "s/@MAINTAINER@/${DEBFULLNAME} <${DEBEMAIL}>/" "${tree}"/debian/control "${tree}"/debian/changelog
 	ubuntu_version=$(dpkg-parsechangelog -l "${tree}"/debian/changelog -S Version)
 	orig_dsc=
@@ -511,7 +511,7 @@ einfo "Patches apply without fuzz."
 "${REPO_ROOT}"/scripts/make-review.sh \
 	--orig "${orig_dsc}" --new "${dsc}" --checked "${check}" --work "${work}" \
 	--entry "${entry}" --mode "${PATCH_MODE}" --out "${base_dir}"/review \
-	--package "${pkg}" --overlay-pkg "${OVERLAY_PKG:-}" --overlay-commit "${overlay_commit}" -- "${patch_names[@]}"
+	--package "${pkg}" --series "${series}" --overlay-pkg "${OVERLAY_PKG:-}" --overlay-commit "${overlay_commit}" -- "${patch_names[@]}"
 
 printf '%s\n' "${patch_lines[@]}" > "${base_dir}"/patches.txt
 dirty=

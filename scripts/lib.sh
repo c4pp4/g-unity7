@@ -229,7 +229,12 @@ input_hash() {
 	local overlay=$1
 	{
 		echo "format ${FORMAT_VERSION}"
-		(cd "${PKG_DIR}" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
+		## Only the series file of this series: a change for another series
+		##  does not build the package again
+		(cd "${PKG_DIR}" && find . -type f ! -path './series/*' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
+		if [[ -f ${PKG_DIR}/series/${PKG_SERIES}.sh ]]; then
+			(cd "${PKG_DIR}" && sha256sum series/"${PKG_SERIES}".sh)
+		fi
 		local declared=${OVERLAY_PKG_DECLARED:-${OVERLAY_PKG:-}} dir
 		if [[ -n ${declared} && -d ${overlay}/${declared}/files ]]; then
 			(cd "${overlay}/${declared}"/files && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
@@ -261,11 +266,31 @@ list_packages() {
 	done
 }
 
+## Load the series file of the loaded package, series/<series>.sh, if it has
+##  one. It holds what differs in that series, such as a patch that only an
+##  older series needs. A file for a series that config.sh does not know stops
+##  the build, so that a typo is not ignored.
+load_series_file() {
+	local file name
+	for file in "${PKG_DIR}"/series/*; do
+		[[ -e ${file} ]] || continue
+		name=${file##*/}
+		[[ ${name} == *.sh && -n ${SERIES_VERSION[${name%.sh}]:-} ]] \
+			|| die "${file}: not a series of config.sh (series/<series>.sh)."
+	done
+	if [[ -f ${PKG_DIR}/series/${PKG_SERIES}.sh ]]; then
+		source "${PKG_DIR}/series/${PKG_SERIES}.sh"
+	fi
+}
+
 ## Load the port packages/$1/package.sh or the own package local/$1/package.sh
-##  into the current shell. For an own package, LOCAL=1 is set, and its source
-##  is the rest of local/$1.
+##  into the current shell for series $2 (default: the first one of SERIES),
+##  then its series file (see load_series_file). For an own package, LOCAL=1 is
+##  set, and its source is the rest of local/$1 without series/.
 load_package() {
 	local pkg=$1 file
+	PKG_SERIES=${2:-${SERIES[0]}}
+	[[ -n ${SERIES_VERSION[${PKG_SERIES}]:-} ]] || die "Unknown series ${PKG_SERIES}, see config.sh."
 
 	unset OVERLAY_PKG OVERLAY_PKG_DECLARED UBUNTU_SRC UBUNTU_SERIES DEBIAN_SUITE SOURCE_NAME GROUP PATCH_MODE LOCAL HOLD \
 		DSC_SHA256
@@ -279,6 +304,7 @@ load_package() {
 		PKG_DIR="${REPO_ROOT}/local/${pkg}"
 		file="${PKG_DIR}/package.sh"
 		source "${file}"
+		load_series_file
 		LOCAL=1
 		SOURCE_NAME=${pkg}
 		PATCH_MODE=direct
@@ -289,6 +315,7 @@ load_package() {
 	file="${PKG_DIR}/package.sh"
 	[[ -f ${file} ]] || die "Package ${pkg} not found in packages/ or local/."
 	source "${file}"
+	load_series_file
 
 	[[ -n ${OVERLAY_PKG} ]] || die "${file}: OVERLAY_PKG is not set."
 	[[ -n ${UBUNTU_SRC} ]] || die "${file}: UBUNTU_SRC is not set."

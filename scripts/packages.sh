@@ -6,17 +6,27 @@
 ##  (debian_suite), HOLD (hold), the patches of PATCHES that the port has in
 ##  packages/<port>/patches (variants), which replace an overlay patch of the
 ##  same name, and the other overlay packages that it follows (follow,
-##  OVERLAY_FOLLOW). With --input <overlay>, also print the input hash.
+##  OVERLAY_FOLLOW), for series <series> (default: the first one of SERIES).
+##  With --input <overlay>, also print the input hash.
+##
+## Usage: packages.sh [--series <series>] [--input <overlay>]
 
 set -euo pipefail
 source "$(dirname "$0")"/lib.sh
 
 overlay=
-[[ ${1:-} == --input ]] && overlay=$(realpath "$2")
+series=${SERIES[0]}
+while [[ $# -gt 0 ]]; do
+	case $1 in
+		--input) overlay=$(realpath "$2"); shift 2 ;;
+		--series) series=$2; shift 2 ;;
+		*) die "Unknown option: $1" ;;
+	esac
+done
 
 {
 	for pkg in $(list_packages); do
-		load_package "${pkg}"
+		load_package "${pkg}" "${series}"
 		input=
 		[[ -n ${overlay} ]] && input=$(input_hash "${overlay}")
 		variants=()

@@ -63,7 +63,7 @@ listing=
 ##  a subshell with errexit, so that an error stops only this package.
 decide() {
 	local pkg=$1 base mark= input staging_version staging_base staging section
-	load_package "${pkg}"
+	load_package "${pkg}" "${series}"
 	## HOLD in package.sh keeps the latest version in the staging PPA, even with
 	##  --force, for example until an overlay patch applies to a new version.
 	if [[ -n ${HOLD:-} ]]; then

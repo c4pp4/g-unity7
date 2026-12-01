@@ -9,19 +9,22 @@
 ##  main PPA is checked once it has g-unity7-desktop.
 ##
 ##    podman run --rm -v "$PWD":/work:ro,Z docker.io/library/ubuntu:26.10 \
-##      /work/tests/staging/install.sh [staging|main]
+##      /work/tests/staging/install.sh [staging|main] [<series>]
+##
+##  The series is the first one of SERIES in config.sh by default.
 
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
 work=$(cd "$(dirname "$0")"/../.. && pwd)
 # shellcheck source=../../config.sh
 source "${work}"/config.sh
-series=${SERIES[0]}
 which=${1:-staging}
+series=${2:-${SERIES[0]}}
+[[ -n ${SERIES_VERSION[${series}]:-} ]] || { echo "install.sh: unknown series ${series}" >&2; exit 2; }
 case ${which} in
 	staging) ppa=${PPA_STAGING} ;;
 	main) ppa=${PPA_MAIN} ;;
-	*) echo "usage: install.sh [staging|main]" >&2; exit 2 ;;
+	*) echo "usage: install.sh [staging|main] [<series>]" >&2; exit 2 ;;
 esac
 owner=${ppa%/*} name=${ppa#*/}
 
