@@ -156,6 +156,7 @@ scripts/
   dep3.py                 convert an overlay patch header to a DEP-3 header
   lib.sh                  functions of the scripts and of package.sh (see below)
   packages.sh             list the packages as JSON for the workflows
+  relation-bases.py       print the relations with a G Unity⁷ version whose base is not current
   series.sh               list the series as JSON for the workflows
   deps.txt                packages of the build container
 local/<package>/          own packages (package.sh and the whole source)
@@ -247,7 +248,11 @@ Optional settings:
   relation stops the build. Once Ubuntu passes a base, such as with a security
   update, `check.sh` warns about the relation (the pins of `g-unity7-apt-pin`
   still keep the G Unity⁷ version), and the next change of the metapackage
-  updates it.
+  updates it. `scripts/relation-bases.py [--series <series>]` (in the build
+  container) prints the relations whose base is not that of the newest staging
+  version of the port, or before the first upload of a series, not the one
+  that `build-source.sh` would build on; for a series other than the first, it
+  prints the `RELATION_BASES` lines.
 - `UBUNTU_SERIES` takes the source from an older Ubuntu release when Ubuntu
   has removed it. `DSC_SHA256` is then the SHA256 of its `.dsc`.
 - `DEBIAN_REPLACES` lists the files of `packages/<package>/debian/` that

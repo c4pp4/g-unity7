@@ -5,6 +5,7 @@ compares the versions, so run them on Ubuntu or Debian:
 """
 
 import argparse
+import importlib.util
 import io
 import json
 import os
@@ -1095,6 +1096,62 @@ class DebianVersion(unittest.TestCase):
         with mock.patch.object(lp, "get", return_value=madison):
             self.assertEqual(lp.debian_version("thunderbird", ["experimental"]),
                              ("1:131.0-1", "experimental"))
+
+
+class RelationBases(unittest.TestCase):
+    """scripts/relation-bases.py: the relations with a G Unity⁷ version and the
+    current bases of their ports."""
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("relation_bases",
+                                                      os.path.join(ROOT, "scripts", "relation-bases.py"))
+        self.rb = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.rb)
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        os.makedirs(os.path.join(self.tmp, "local", "g-unity7-meta", "debian"))
+        os.makedirs(os.path.join(self.tmp, "packages", "hud"))
+        with open(os.path.join(self.tmp, "local", "g-unity7-meta", "debian", "control"), "w") as f:
+            f.write("Depends: eog (>= 50.3-1a+gu7),\n unity (>= 7.7.1-0ubuntu4+gu7) | ubuntu-desktop,\n"
+                    " g-unity7-apt-pin (>= 1+gu7.2~),\nBreaks: eog (<< 50.3-1a+gu7)\n")
+        with open(os.path.join(self.tmp, "packages", "hud", "package.sh"), "w") as f:
+            f.write('## the relations (>= ...+gu7) of the ports\n'
+                    'sed -i -e "s/^\\( *\\)libdee-qt5-dev,$/\\1libdee-qt6-dev (>= 3.3-0ubuntu9+gu7),/" x\n')
+
+    def test_relations(self):
+        meta = self.rb.relations(os.path.join(self.tmp, "local", "g-unity7-meta"), "gu7")
+        self.assertEqual(meta, {"eog": {"50.3-1a"}, "unity": {"7.7.1-0ubuntu4"}})
+        hud = self.rb.relations(os.path.join(self.tmp, "packages", "hud"), "gu7")
+        self.assertEqual(hud, {"libdee-qt6-dev": {"3.3-0ubuntu9"}})
+
+    def test_outdated(self):
+        pkgs = {"g-unity7-meta": {"source": "g-unity7-meta", "local": True},
+                "hud": {"source": "hud", "local": False},
+                "eog": {"source": "eog", "ubuntu_src": "eog", "local": False},
+                "unity": {"source": "unity", "ubuntu_src": "unity", "local": False},
+                "dee-qt6": {"source": "dee-qt6", "ubuntu_src": "dee-qt", "local": False, "derived": True}}
+        binaries = {"eog": "eog", "unity": "unity", "libdee-qt6-dev": "dee-qt6"}
+        staging = {"unity": {"version": "7.7.1-0ubuntu5+gu7.2~27.04"}}
+        versions = {"eog": ("50.4-1", "Release"), "dee-qt": ("3.3-0ubuntu9", "Release")}
+        with mock.patch.object(self.rb, "REPO_ROOT", self.tmp), \
+                mock.patch.object(lp, "ubuntu_version", side_effect=lambda source, series: versions[source]):
+            result, notes = self.rb.outdated("tenacious", pkgs, "gu7", binaries, staging,
+                                             bases_of=lambda name, series: {}, mark=lambda v: "a")
+            self.assertEqual([r[:4] for r in result], [("g-unity7-meta", "eog", "50.3-1a", "50.4-1a"),
+                                                       ("g-unity7-meta", "unity", "7.7.1-0ubuntu4", "7.7.1-0ubuntu5"),
+                                                       ("hud", "libdee-qt6-dev", "3.3-0ubuntu9", "3.3-0ubuntu9a")])
+            self.assertIn("staging tenacious", result[1][4])
+            self.assertIn("derived source", result[2][4])
+            ## RELATION_BASES of the series file
+            result, _ = self.rb.outdated("tenacious", pkgs, "gu7", binaries, staging,
+                                         bases_of=lambda name, series: {"eog": "50.4-1a"} if name == "g-unity7-meta"
+                                         else {}, mark=lambda v: "a")
+            self.assertNotIn("eog", [r[1] for r in result])
+            ## A binary package that no port in staging has
+            result, notes = self.rb.outdated("tenacious", pkgs, "gu7", {}, staging,
+                                             bases_of=lambda name, series: {}, mark=lambda v: "a")
+            self.assertEqual(result, [])
+            self.assertIn("g-unity7-meta: eog is not a binary package of a port in staging", notes)
 
 
 class FirstVersionOfASeries(unittest.TestCase):

@@ -192,6 +192,13 @@ def ppa_latest(source, ppa, series):
     return result
 
 
+def ppa_binary_sources(ppa):
+    """Return {binary: source} of the binary packages that a PPA has published,
+    in any series."""
+    params = {"ws.op": "getPublishedBinaries", "status": "Published", "ws.size": "300"}
+    return {e["binary_package_name"]: e["source_package_name"] for e in collection(ppa_archive(ppa), params)}
+
+
 def ppa_sources(ppa, series):
     """Return the latest Pending or Published version of each source in a PPA
     series, {source: publication}. One listing instead of the queries for each
