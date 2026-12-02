@@ -1,12 +1,13 @@
 #!/bin/bash
 ## Install Ubuntu Unity (its task ubuntu-unity-desktop), then g-unity7-desktop
 ##  from the staging PPA (or the main PPA) as the README says, and run
-##  g-unity7-cleanup --yes, for real in an Ubuntu container of the series (as
-##  root). dpkg then finds the file conflicts and the errors of the maintainer
-##  scripts, which the apt simulation of check.sh does not. No service starts in
-##  the container, and snapd does not run, so g-unity7-cleanup installs the
-##  G Unity⁷ Firefox and Thunderbird as on a system without their snaps. The
-##  main PPA is checked once it has g-unity7-desktop.
+##  g-unity7-cleanup --yes, for real in an Ubuntu container that switches to the
+##  series (as root, tests/switch-series.sh). dpkg then finds the file conflicts
+##  and the errors of the maintainer scripts, which the apt simulation of
+##  check.sh does not. No service starts in the container, and snapd does not
+##  run, so g-unity7-cleanup installs the G Unity⁷ Firefox and Thunderbird as on
+##  a system without their snaps. The main PPA is checked once it has
+##  g-unity7-desktop.
 ##
 ##    podman run --rm -v "$PWD":/work:ro,Z docker.io/library/ubuntu:26.10 \
 ##      /work/tests/staging/install.sh [staging|main] [<series>]
@@ -47,11 +48,22 @@ update() {
 	done
 }
 
+## A PPA has no suite for a series before it publishes a package there, such as
+##  for a new series at its Feature Freeze
+if ! probe=$(/usr/lib/apt/apt-helper download-file \
+		"https://ppa.launchpadcontent.net/${owner}/${name}/ubuntu/dists/${series}/InRelease" \
+		/tmp/g-unity7-inrelease 2>&1) && [[ ${probe} == *" 404 "* ]]; then
+	step "Result"
+	echo "ppa:${ppa} has nothing for ${series} yet, nothing to check."
+	exit 0
+fi
+
 ## No service starts in the container
 printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
 chmod 755 /usr/sbin/policy-rc.d
 
 step "Ubuntu Unity"
+"${work}"/tests/switch-series.sh "${series}"
 update
 apt-get install -y -q ubuntu-unity-desktop >/dev/null
 

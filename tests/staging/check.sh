@@ -1,11 +1,11 @@
 #!/bin/bash
 ## Check that g-unity7-desktop installs from the staging PPA (or the main PPA)
-##  as intended, with the apt simulation in an Ubuntu container of the series
-##  (as root): apt can install it with the pins of g-unity7-apt-pin, it does not
-##  pull in PulseAudio or build tools, and the packages that the PPA has come in
-##  their G Unity⁷ version. Firefox and Thunderbird stay the Ubuntu packages
-##  until g-unity7-cleanup installs the G Unity⁷ ones. The main PPA is checked
-##  once it has g-unity7-desktop.
+##  as intended, with the apt simulation in an Ubuntu container that switches to
+##  the series (as root, tests/switch-series.sh): apt can install it with the
+##  pins of g-unity7-apt-pin, it does not pull in PulseAudio or build tools, and
+##  the packages that the PPA has come in their G Unity⁷ version. Firefox and
+##  Thunderbird stay the Ubuntu packages until g-unity7-cleanup installs the
+##  G Unity⁷ ones. The main PPA is checked once it has g-unity7-desktop.
 ##
 ##  Each relation of g-unity7-desktop with a G Unity⁷ version must work: the
 ##  first package of a group in Depends or Recommends with one comes in its
@@ -37,6 +37,16 @@ esac
 owner=${ppa%/*} name=${ppa#*/}
 ## Packages that g-unity7-desktop must not install
 forbidden=( pulseaudio lintian build-essential gdebi )
+
+## A PPA has no suite for a series before it publishes a package there, such as
+##  for a new series at its Feature Freeze
+if ! probe=$(/usr/lib/apt/apt-helper download-file \
+		"https://ppa.launchpadcontent.net/${owner}/${name}/ubuntu/dists/${series}/InRelease" \
+		/tmp/g-unity7-inrelease 2>&1) && [[ ${probe} == *" 404 "* ]]; then
+	echo "ppa:${ppa} has nothing for ${series} yet, nothing to check."
+	exit 0
+fi
+"${work}"/tests/switch-series.sh "${series}"
 
 ## Only a simulation, so the PPA is not checked against its key
 echo "deb [trusted=yes] https://ppa.launchpadcontent.net/${owner}/${name}/ubuntu ${series} main" \

@@ -165,6 +165,7 @@ tests/
                           tests of g-unity7-cleanup and copy-snap-profiles (python3 -m unittest
                           discover -s tests/cleanup)
   staging/                apt simulation (check.sh) and a real installation (install.sh) from a PPA
+  switch-series.sh        switch a test container to the series it tests
 Containerfile             the build container (Ubuntu of the series)
 .github/workflows/
   ppa.yml                 run ppa-series.yml for each series that CI uploads, the oldest first
@@ -373,9 +374,13 @@ fixed version arrives.
 `pr.yml` checks on every push that the patches of the changed packages still
 apply, those of all packages when the scripts change, and every week.
 `tests.yml` runs the tests when the scripts, the tests, `local/g-unity7-meta`
-or `local/g-unity7-apt-pin` change. `install.yml` installs Ubuntu
+or `local/g-unity7-apt-pin` change, those of `g-unity7-cleanup` for each series
+of `config.sh`, also for one that is only checked. `install.yml` installs Ubuntu
 Unity, then `g-unity7-desktop` from each PPA, and runs `g-unity7-cleanup --yes`
-in a container every week.
+in a container every week. Docker has no image of a new Ubuntu series at first,
+so the test containers start from `ubuntu:26.10` and `tests/switch-series.sh`
+switches them to the series they test. A PPA that has published nothing for a
+series yet has nothing to check.
 
 A local upload signs with the gpg-agent outside the container:
 

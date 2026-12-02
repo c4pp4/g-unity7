@@ -220,12 +220,13 @@ jobs:
 
   ## g-unity7-desktop must install from staging, and from the main PPA once it
   ##  has it, without PulseAudio or build tools, and with the G Unity⁷ versions
-  ##  of the packages in the PPA, in a container of the series
+  ##  of the packages in the PPA, in a container that switches to the series
+  ##  (tests/switch-series.sh; Docker has no image of a new series at first)
   staging:
     needs: [plan, upload]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    container: ubuntu:${{ inputs.series }}
+    container: ubuntu:26.10
     strategy:
       fail-fast: false
       matrix:

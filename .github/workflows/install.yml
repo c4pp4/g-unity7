@@ -1,8 +1,8 @@
 ## Install Ubuntu Unity, then g-unity7-desktop from the staging PPA and the
-##  main PPA, and run g-unity7-cleanup --yes, for real in a container of each
-##  series that CI uploads, once a week (tests/staging/install.sh). The apt
-##  simulation of ppa.yml finds no file conflicts and no errors of the
-##  maintainer scripts.
+##  main PPA, and run g-unity7-cleanup --yes, for real in a container switched
+##  to each series that CI uploads (tests/switch-series.sh), once a week
+##  (tests/staging/install.sh). The apt simulation of ppa.yml finds no file
+##  conflicts and no errors of the maintainer scripts.
 name: Install
 
 on:
@@ -32,7 +32,7 @@ jobs:
   install:
     needs: series
     runs-on: ubuntu-latest
-    container: ubuntu:${{ matrix.series }}
+    container: ubuntu:26.10
     timeout-minutes: 150
     strategy:
       fail-fast: false

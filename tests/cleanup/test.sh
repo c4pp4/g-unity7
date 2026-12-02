@@ -8,8 +8,10 @@
 ##      /work/tests/cleanup/test.sh <group>
 ##
 ##  or all groups with tests/cleanup/run.sh. The output is compared with
-##  tests/cleanup/expected/<group>.out. With --update, it is written there
-##  instead (the repository must be writable).
+##  tests/cleanup/expected/<group>.out, the same for each series. With
+##  --update, it is written there instead (the repository must be writable).
+##  With --series <series>, the container first switches to the series
+##  (tests/switch-series.sh), such as to the next Ubuntu release.
 ##
 ## Groups:
 ##  alternatives  questions about the alternatives, marking and removal
@@ -35,12 +37,15 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
 unset LANG LANGUAGE
 
-update=
-if [[ ${1:-} == --update ]]; then
-	update=1
-	shift
-fi
-[[ $# -eq 1 ]] || { echo "Usage: test.sh [--update] <group>" >&2; exit 2; }
+update= series=
+while [[ ${1:-} == --* ]]; do
+	case $1 in
+		--update) update=1; shift ;;
+		--series) series=${2:?}; shift 2 ;;
+		*) echo "test.sh: unknown option $1" >&2; exit 2 ;;
+	esac
+done
+[[ $# -eq 1 ]] || { echo "Usage: test.sh [--update] [--series <series>] <group>" >&2; exit 2; }
 group=$1
 work=$(cd "$(dirname "$0")"/../.. && pwd)
 meta=${work}/local/g-unity7-meta
@@ -80,10 +85,10 @@ mkdeb() {
 
 ## index <repository> [<origin> [<suite>]]: write its Packages file, and a
 ##  Release file with the origin, which the apt pins of g-unity7-apt-pin use,
-##  and the suite (default: stonking)
+##  and the suite (default: the series of the container)
 index() {
 	(cd "$1" && apt-ftparchive packages . > Packages 2>/dev/null)
-	[[ -z ${2:-} ]] || printf 'Origin: %s\nSuite: %s\n' "$2" "${3:-stonking}" > "$1"/Release
+	[[ -z ${2:-} ]] || printf 'Origin: %s\nSuite: %s\n' "$2" "${3:-${codename}}" > "$1"/Release
 }
 
 ## use_repositories <repository>...: make them the only package sources
@@ -137,6 +142,7 @@ run() {
 ## The environment of all groups: the tools to build the repositories, the
 ##  installed helper of the cleanup, and the fake snap and systemctl
 setup_common() {
+	[[ -z ${series} ]] || "${work}"/tests/switch-series.sh "${series}"
 	apt-get update -qq 2>/dev/null
 	apt-get install -y -qq --no-install-recommends apt-utils python3 >/dev/null 2>&1
 	if [[ -f ${meta}/copy-snap-profiles ]]; then
@@ -691,7 +697,7 @@ group_profiles() {
 	reindex() {
 		(cd "${ppa}" && apt-ftparchive packages . > Packages 2>/dev/null \
 			&& apt-ftparchive -o APT::FTPArchive::Release::Origin=LP-PPA-c4pp4-g-unity7 \
-				-o APT::FTPArchive::Release::Suite=stonking release . > Release)
+				-o APT::FTPArchive::Release::Suite="${codename}" release . > Release)
 		apt-get update -qq 2>/dev/null
 	}
 	mkdeb "${ppa}" firefox 159.0.1-1+gu7.2~26.10 "Depends: libgtk-3-0t64-test-i386"
@@ -867,6 +873,9 @@ group_snaps() {
 group_pin() {
 	local ppa=${repos}/pin-ppa security=${repos}/pin-security conf=51g-unity7-unattended-upgrades
 	apt-get install -y -qq --no-install-recommends unattended-upgrades >/dev/null 2>&1
+	## On a development release, unattended-upgrades runs only in the last three
+	##  weeks before the release (DevRelease "auto"); it runs here as after it
+	echo 'Unattended-Upgrade::DevRelease "true";' > /etc/apt/apt.conf.d/99test-devrelease
 	install -D -m 644 -t /etc/apt/preferences.d "${work}"/local/g-unity7-apt-pin/g-unity7.pref
 	## release <repository> <origin> <suite>: index it with a Release file that
 	##  has the checksums, so that apt-get update reads a changed Packages file
@@ -886,8 +895,8 @@ group_pin() {
 		rm -rf "${ppa}" "${security}"
 		mkdir -p "${security}"
 		mkdeb "${ppa}" foo 1.0-0ubuntu1+gu7.2~26.10
-		release "${ppa}" LP-PPA-c4pp4-g-unity7 stonking
-		release "${security}" Ubuntu stonking-security
+		release "${ppa}" LP-PPA-c4pp4-g-unity7 "${codename}"
+		release "${security}" Ubuntu "${codename}"-security
 		use_repositories "${ppa}" "${security}"
 		apt-get install -y -qq --allow-downgrades foo=1.0-0ubuntu1+gu7.2~26.10 >/dev/null 2>&1
 		if [[ -n ${with_conf} ]]; then
@@ -899,11 +908,11 @@ group_pin() {
 		fi
 		echo
 		mkdeb "${security}" foo 1.0-0ubuntu2
-		release "${security}" Ubuntu stonking-security
+		release "${security}" Ubuntu "${codename}"-security
 		apt-get update -qq 2>/dev/null
-		uu "Ubuntu has 1.0-0ubuntu2 in stonking-security, the PPA has no rebuild yet"
+		uu "Ubuntu has the security update 1.0-0ubuntu2, the PPA has no rebuild yet"
 		mkdeb "${ppa}" foo 1.0-0ubuntu2+gu7.1~26.10
-		release "${ppa}" LP-PPA-c4pp4-g-unity7 stonking
+		release "${ppa}" LP-PPA-c4pp4-g-unity7 "${codename}"
 		apt-get update -qq 2>/dev/null
 		uu "The PPA has its rebuild 1.0-0ubuntu2+gu7.1~26.10"
 	done
@@ -928,6 +937,8 @@ group_scenarios() {
 }
 
 setup_common
+## The suite of the dummy repositories: the series of the container
+codename=$(. /etc/os-release && echo "${VERSION_CODENAME}")
 out=$(mktemp)
 case ${group} in
 	alternatives) group_alternatives ;;

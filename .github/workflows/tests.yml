@@ -34,12 +34,28 @@ defaults:
     shell: bash
 
 jobs:
+  ## All series of config.sh, also those that are only checked, so that the
+  ##  cleanup is tested on the next Ubuntu release before CI uploads for it
+  series:
+    runs-on: ubuntu-latest
+    outputs:
+      series: ${{ steps.series.outputs.series }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: series
+        run: echo "series=$(scripts/series.sh)" >> "$GITHUB_OUTPUT"
+
+  ## The container switches to the series (tests/switch-series.sh)
   cleanup:
+    needs: series
     runs-on: ubuntu-latest
     container: ubuntu:26.10
     strategy:
       fail-fast: false
       matrix:
+        series: ${{ fromJSON(needs.series.outputs.series) }}
         group: [alternatives, mozilla, copies, profiles, locations, links, scenarios, snaps, pin]
     steps:
       - run: |
@@ -48,7 +64,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: tests/cleanup/test.sh ${{ matrix.group }}
+      - run: tests/cleanup/test.sh --series ${{ matrix.series }} ${{ matrix.group }}
 
   scripts:
     runs-on: ubuntu-latest
