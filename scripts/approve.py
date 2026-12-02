@@ -24,6 +24,7 @@ history since the overlay commits in the state), LP_CREDENTIALS_FILE (for
 import argparse
 import base64
 import gzip
+import hashlib
 import http.client
 import io
 import json
@@ -475,11 +476,45 @@ def follow_patterns(pkg):
 
 def overlay_changes(base, head):
     """Return the files that the overlay changed from commit base to head, with
-    both names of a renamed file, and the link to the comparison. The overlay
-    checkout needs the history since base. The compare API of GitHub would list
-    at most 300 files."""
+    both names of a renamed file; the renamed files that git finds, both names
+    mapped to the pair (old name, new name); and the link to the comparison on
+    GitHub, which finds the same renames. The overlay checkout needs the history
+    since base. The compare API of GitHub would list at most 300 files."""
     out = overlay_git("diff", "--name-only", "--no-renames", "-z", base, head)
-    return [f for f in out.split("\0") if f], f"https://github.com/{OVERLAY_REPO}/compare/{base}...{head}"
+    files = [f for f in out.split("\0") if f]
+    fields = overlay_git("diff", "--name-status", "--find-renames", "-z", base, head).split("\0")
+    renames = {}
+    i = 0
+    while i < len(fields) and fields[i]:
+        status = fields[i]
+        names = fields[i + 1:i + (3 if status[0] in "RC" else 2)]
+        i += 1 + len(names)
+        if status[0] == "R":
+            renames[names[0]] = renames[names[1]] = tuple(names)
+    return files, renames, f"https://github.com/{OVERLAY_REPO}/compare/{base[:12]}...{head[:12]}"
+
+
+def diff_link(label, url, path):
+    """Return a link to the diff of a file in the comparison at url. GitHub
+    marks the diff with the SHA-256 of the name that it shows, the new name of
+    a renamed file, and scrolls to it once it is loaded."""
+    return f"[{label}]({url}#diff-{hashlib.sha256(path.encode()).hexdigest()})"
+
+
+def file_links(files, renames, url, limit=5):
+    """Return the number of changed files in files, a renamed file once, and
+    the links to the diffs of the first limit of them in the comparison at url:
+    GitHub has no link to the diffs of some files only."""
+    entries = list(dict.fromkeys(renames.get(f, (f, f)) for f in files))
+    links = []
+    for old, new in entries[:limit]:
+        if old == new:
+            label = f"`{new}`"
+        else:
+            shown = os.path.basename(new) if os.path.dirname(old) == os.path.dirname(new) else new
+            label = f"`{old}` → `{shown}`"
+        links.append(diff_link(label, url, new))
+    return len(entries), ", ".join(links) + (", …" if len(entries) > limit else "")
 
 
 def overlay_new_dirs(base, head):
@@ -527,14 +562,14 @@ def overlay_drift(ported, pkgs):
     for base, names in sorted(by_base.items()):
         if base == head:
             continue
-        files, url = overlay_changes(base, head)
+        files, renames, url = overlay_changes(base, head)
         for name in sorted(names):
             changed = [f for f in files if any(p.match(f) for p in followed[name])]
             if not changed:
                 continue
-            shown = ", ".join(f"`{f}`" for f in changed[:5]) + (", …" if len(changed) > 5 else "")
-            count = f"{len(changed)} file" + ("s" if len(changed) > 1 else "")
-            drift[name] = {"value": head, "text": f"[{count} since `{base[:7]}`]({url}): {shown}"}
+            number, links = file_links(changed, renames, url)
+            count = f"{number} file" + ("s" if number > 1 else "")
+            drift[name] = {"value": head, "text": f"{count} since `{base[:7]}`: {links}"}
 
     base = ported.get("overlay:new", PORTED_BASE)
     if base != head:
@@ -551,15 +586,21 @@ def overlay_drift(ported, pkgs):
     base = ported.get("overlay:other", PORTED_BASE)
     if base != head:
         patterns = [p for name in followed for p in followed[name]]
-        files, url = overlay_changes(base, head)
+        files, renames, url = overlay_changes(base, head)
         new = set(overlay_new_dirs(base, head))
         dirs = sorted({d for d in map(overlay_pkg_dir, files) if d} - new)
         dirs = [d for d in dirs if not any(p.match(d + "/") for p in patterns)]
         if dirs:
-            shown = ", ".join(f"`{d}`" for d in dirs[:10]) + (", …" if len(dirs) > 10 else "")
+            ## A package links to the diff of its first file: the comparison
+            ##  sorts the files by the names that it shows
+            links = []
+            for d in dirs[:10]:
+                paths = [renames.get(f, (f, f))[1] for f in files if overlay_pkg_dir(f) == d]
+                first = min((p for p in paths if overlay_pkg_dir(p) == d), default=paths[0])
+                links.append(diff_link(f"`{d}`", url, first))
             drift["overlay:other"] = {"value": head,
-                                      "text": f"[changes since `{base[:7]}`]({url}) of packages that no port "
-                                              f"follows: {shown}"}
+                                      "text": f"changes since `{base[:7]}` of packages that no port follows: "
+                                              + ", ".join(links) + (", …" if len(dirs) > 10 else "")}
     return drift
 
 

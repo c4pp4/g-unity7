@@ -356,7 +356,10 @@ The approval issue also lists the packages whose build failed, those that
 `ppa.yml` could not check (a Launchpad error stops only that package), those
 that are behind Ubuntu or Debian for more than a day, the Mozilla releases that
 Debian has not packaged after three days, and the overlay changes that the
-ports may need, which `/ported` records as checked. The overlay changes are in
+ports may need, which `/ported` records as checked. Each changed file links to
+its own diff in the comparison since the last check, because GitHub cannot
+limit a comparison to some files; a renamed file, such as the ebuild of a
+revision bump, shows both names. The overlay changes are in
 the issue of only one series, the first that CI uploads from the overlay's
 master (`OVERLAY_REF` empty), so that two issues do not show the same items.
 When another series takes this place, such as when the overlay moves on to the

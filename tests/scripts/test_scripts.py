@@ -5,6 +5,7 @@ compares the versions, so run them on Ubuntu or Debian:
 """
 
 import argparse
+import hashlib
 import importlib.util
 import io
 import json
@@ -184,6 +185,10 @@ def state(**sections):
     return result
 
 
+def sha256(path):
+    return hashlib.sha256(path.encode()).hexdigest()
+
+
 class Commands(unittest.TestCase):
     def test_reject(self):
         s = state(review={"unity": {"version": "1+gu7.2~26.10", "base": "1", "input": "abc"}})
@@ -353,9 +358,10 @@ class CheckDrift(unittest.TestCase):
 
     def run_check(self, s, versions, pkgs=None, new_dirs=(),
                   files=("unity-base/unity/unity-7.7.1-r261008.ebuild", "unity-base/unity/files/a.patch",
-                         "eclass/ubuntu-versionator.eclass")):
+                         "eclass/ubuntu-versionator.eclass"), renames=None):
         with mock.patch.object(approve, "overlay_head", return_value="h" * 40), \
-                mock.patch.object(approve, "overlay_changes", return_value=(list(files), "https://example.org/c")), \
+                mock.patch.object(approve, "overlay_changes",
+                                  return_value=(list(files), renames or {}, "https://example.org/c")), \
                 mock.patch.object(approve, "overlay_new_dirs", return_value=list(new_dirs)), \
                 mock.patch.object(approve, "check_behind"), \
                 mock.patch.object(lp, "ubuntu_version", side_effect=lambda source, series: versions.get(source, (None, None))):
@@ -423,7 +429,8 @@ class CheckDrift(unittest.TestCase):
         self.run_check(s, {"ubuntu-unity-meta": ("0.30", "Release")})
         body = approve.render(s)
         self.assertIn("## Overlay and archive changes to check", body)
-        self.assertIn("- `unity`: [1 file since `611f038`]", body)
+        self.assertIn("- `unity`: 1 file since `611f038`: [`unity-base/unity/unity-7.7.1-r261008.ebuild`]"
+                      f"(https://example.org/c#diff-{sha256('unity-base/unity/unity-7.7.1-r261008.ebuild')})", body)
 
     def test_changes_of_packages_that_no_port_follows(self):
         files = ("ehooks/media-gfx/shotwell/files/global-menu.patch", "ehooks/gui-libs/libadwaita:1/a.ehooks",
@@ -433,7 +440,10 @@ class CheckDrift(unittest.TestCase):
         self.run_check(s, {"ubuntu-unity-meta": ("0.30", "Release")}, new_dirs=["unity-indicators/indicator-new"],
                        files=files)
         self.assertIn("overlay:other", s["drift"])
-        self.assertIn("`ehooks/gui-libs/libadwaita:1`, `ehooks/media-gfx/shotwell`",
+        self.assertIn("of packages that no port follows: [`ehooks/gui-libs/libadwaita:1`]"
+                      f"(https://example.org/c#diff-{sha256('ehooks/gui-libs/libadwaita:1/a.ehooks')}), "
+                      "[`ehooks/media-gfx/shotwell`]"
+                      f"(https://example.org/c#diff-{sha256('ehooks/media-gfx/shotwell/files/global-menu.patch')})",
                       s["drift"]["overlay:other"]["text"])
         self.assertNotIn("unity-base/unity", s["drift"]["overlay:other"]["text"])
         self.assertNotIn("indicator-new", s["drift"]["overlay:other"]["text"])
@@ -459,6 +469,83 @@ class CheckDrift(unittest.TestCase):
         self.assertNotIn("b.patch", s["drift"]["unity"]["text"])
         self.assertIn("`unity-indicators/indicator-new`", s["drift"]["overlay:new"]["text"])
         self.assertNotIn("unity-base/unity`", s["drift"]["overlay:new"]["text"])
+
+    def test_links_to_the_diffs(self):
+        """A renamed file, such as the ebuild of a revision bump, is one change
+        that links to the diff under its new name. A package that no port
+        follows links to its first file in the comparison, or to the new name
+        of a file that left it."""
+        url = "https://example.org/c"
+        old, new = "unity-base/unity/unity-7.7.1-r261008.ebuild", "unity-base/unity/unity-7.7.1-r261009.ebuild"
+        moved = ("ehooks/mail-client/thunderbird-159/01-pre_src_prepare.ehooks",
+                 "ehooks/gui-libs/libadwaita:1/03-pre_src_prepare.ehooks")
+        files = ["ehooks/gui-libs/libadwaita:1/02-pre_src_prepare.ehooks", moved[1], moved[0], old, new]
+        s = state()
+        self.run_check(s, {"ubuntu-unity-meta": ("0.30", "Release")}, files=files,
+                       renames={old: (old, new), new: (old, new), moved[0]: moved, moved[1]: moved})
+        self.assertEqual(s["drift"]["unity"]["text"],
+                         f"1 file since `611f038`: [`{old}` → `unity-7.7.1-r261009.ebuild`]({url}#diff-{sha256(new)})")
+        self.assertEqual(s["drift"]["overlay:other"]["text"],
+                         "changes since `611f038` of packages that no port follows: "
+                         f"[`ehooks/gui-libs/libadwaita:1`]({url}#diff-{sha256(files[0])}), "
+                         f"[`ehooks/mail-client/thunderbird-159`]({url}#diff-{sha256(moved[1])})")
+
+    def test_file_links(self):
+        """At most five links, a file moved to another directory with its whole
+        new name."""
+        url = "https://example.org/c"
+        moved = ("unity-base/unity/files/x.patch", "unity-base/hud/files/x.patch")
+        files = [moved[1], *(f"unity-base/unity/f{i}" for i in range(5)), moved[0]]
+        number, links = approve.file_links(files, {moved[0]: moved, moved[1]: moved}, url)
+        self.assertEqual(number, 6)
+        self.assertTrue(links.startswith(f"[`{moved[0]}` → `{moved[1]}`]({url}#diff-{sha256(moved[1])}), "
+                                         f"[`unity-base/unity/f0`]({url}#diff-{sha256('unity-base/unity/f0')}), "))
+        self.assertTrue(links.endswith(f"[`unity-base/unity/f3`]({url}#diff-{sha256('unity-base/unity/f3')}), …"))
+        self.assertEqual(approve.file_links(files[1:2], {}, url),
+                         (1, f"[`unity-base/unity/f0`]({url}#diff-{sha256('unity-base/unity/f0')})"))
+
+
+class OverlayChanges(unittest.TestCase):
+    """overlay_changes with a git repository: the changed files with both names
+    of a renamed file, the renames that git finds, and the comparison."""
+
+    def git(self, *args):
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.org",
+                   GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.org")
+        return subprocess.run(["git", "-C", self.tmp, *args], env=env, capture_output=True, text=True,
+                              check=True).stdout.strip()
+
+    def write(self, path, text):
+        path = os.path.join(self.tmp, path)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text)
+
+    def test_renames(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        old, new = "unity-base/unity/unity-1-r1.ebuild", "unity-base/unity/unity-1-r2.ebuild"
+        ebuild = "".join(f"line {i}\n" for i in range(20))
+        self.git("init", "-q")
+        self.write(old, ebuild)
+        self.write("unity-base/unity/files/a.patch", "a\n")
+        self.write("ehooks/gui-libs/libadwaita:1/01.ehooks", "x\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "base")
+        base = self.git("rev-parse", "HEAD")
+        self.git("mv", old, new)
+        self.write(new, ebuild + "line 20\n")
+        self.git("rm", "-q", "unity-base/unity/files/a.patch")
+        self.write("ehooks/gui-libs/libadwaita:1/01.ehooks", "y\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "head")
+        head = self.git("rev-parse", "HEAD")
+        with mock.patch.dict(os.environ, OVERLAY_DIR=self.tmp):
+            files, renames, url = approve.overlay_changes(base, head)
+        self.assertEqual(files, ["ehooks/gui-libs/libadwaita:1/01.ehooks", "unity-base/unity/files/a.patch",
+                                 old, new])
+        self.assertEqual(renames, {old: (old, new), new: (old, new)})
+        self.assertEqual(url, f"https://github.com/c4pp4/gentoo-unity7/compare/{base[:12]}...{head[:12]}")
 
 
 class CheckBehind(unittest.TestCase):
