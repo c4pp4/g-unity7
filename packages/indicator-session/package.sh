@@ -4,6 +4,9 @@ GROUP="desktop"
 
 ## The Unity help (the ebuild's help USE flag) and the CMake version. The
 ##  ebuild's other changes only concern Gentoo (sandbox, whoopsie, elogind).
+PATCHES=(
+	look-up-display-session.patch
+)
 
 debian_edit() {
 	# The Unity help (help:ubuntu-help) is in unity-docs #

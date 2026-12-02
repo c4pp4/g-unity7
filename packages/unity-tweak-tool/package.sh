@@ -7,6 +7,8 @@ GROUP="desktop"
 ##  xorg-cursor-themes-path.diff is for Gentoo's cursor theme path.
 PATCHES=(
 	unity-cursor-scale-factor.diff
+	remove-online-search.diff
+	remove-more-suggestions.diff
 )
 
 debian_edit() {
