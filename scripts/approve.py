@@ -61,6 +61,10 @@ STATE_VERSION = 2
 ##  last lines.
 BODY_MAX = 60000
 SHORT_TEXT = 80
+## The name of a build job in a ppa.yml run: the job ppa of ppa.yml runs
+##  ppa-series.yml for each series, whose job build runs for each package.
+##  tests/scripts checks it against the workflows.
+BUILD_JOB = r"ppa \({series}\) / build \({package}\)"
 ## Pause between uploads (seconds).
 UPLOAD_PAUSE = 60
 ## upload.sh tries dput four times with pauses. One try takes up to 10 min, plus
@@ -648,9 +652,11 @@ def check_behind(state, pkgs):
     """Find the ports whose staging version is older than the Ubuntu or Debian
     version that they are built on, except those that wait for review or were
     rejected with that version, and the Mozilla releases that Debian has not
-    packaged (state["mozilla"]). An item keeps the time when it was first
-    found. Drop the up-to-date entries whose version staging no longer has,
-    which plan.sh does not use."""
+    packaged (state["mozilla"]), only in the issue of the first series that CI
+    uploads: they do not depend on the series. An item keeps the time when it
+    was first found. Drop the up-to-date entries whose version staging no
+    longer has, which plan.sh does not use."""
+    mozilla_issue = CONFIG["series"] == CONFIG["all_series"][0]
     staging = lp.ppa_sources(CONFIG["staging"], CONFIG["series"])
     for name in list(state["uptodate"]):
         current = staging.get(pkgs.get(name, {}).get("source", name))
@@ -662,7 +668,7 @@ def check_behind(state, pkgs):
         if pkg.get("local") or not pkg.get("ubuntu_src") or not current:
             continue
         base = archive_base(pkg)
-        if base and pkg.get("debian_suite") and pkg["source"] in MOZILLA_PRODUCTS:
+        if mozilla_issue and base and pkg.get("debian_suite") and pkg["source"] in MOZILLA_PRODUCTS:
             try:
                 release = mozilla_release(pkg["source"])
             except (*LP_ERRORS, ValueError, AttributeError):
@@ -1005,12 +1011,14 @@ def read_result(path):
 
 
 def build_conclusions(run_id):
-    """Return the conclusion of the build job of each package in a ppa.yml run."""
+    """Return the conclusion of the build job of each package of the series in a
+    ppa.yml run (BUILD_JOB)."""
+    pattern = re.compile(BUILD_JOB.format(series=re.escape(CONFIG["series"]), package="(.+)"))
     conclusions, page = {}, 1
     while True:
         data = github("GET", f"/repos/{repo()}/actions/runs/{run_id}/jobs?per_page=100&page={page}")
         for job in data["jobs"]:
-            match = re.fullmatch(r"build \((.+)\)", job["name"])
+            match = pattern.fullmatch(job["name"])
             if match:
                 conclusions[match.group(1)] = job["conclusion"]
         if len(data["jobs"]) < 100:
@@ -1100,7 +1108,10 @@ def cmd_add_review(args):
 
 
 def download_artifact(run_id, name, target):
-    artifacts = github("GET", f"/repos/{repo()}/actions/runs/{run_id}/artifacts?per_page=100")
+    """Unpack the artifact of a run into target. The list is asked for that name:
+    a ppa.yml run of two series can have more artifacts than fit on one page."""
+    artifacts = github("GET", f"/repos/{repo()}/actions/runs/{run_id}/artifacts"
+                              f"?name={urllib.parse.quote(name)}&per_page=100")
     for artifact in artifacts["artifacts"]:
         if artifact["name"] == name and not artifact["expired"]:
             data = github("GET", artifact["archive_download_url"], raw=True)
@@ -1122,9 +1133,12 @@ def command_time():
     return (event.get("comment") or {}).get("created_at")
 
 
-def rebuild_hint(name):
-    """Return the command that builds a version for review again."""
-    return f"`gh workflow run ppa.yml -f packages={name} -f force=true`"
+def rebuild_hint(name, force=True):
+    """Return the command that builds a version for review again, only in the
+    series of the issue: a forced build in another series would only use up a
+    version number there."""
+    return (f"`gh workflow run ppa.yml -f packages={name} -f series={CONFIG['series']}"
+            + (" -f force=true`" if force else "`"))
 
 
 def do_upload(issue, state, names, pkgs, before=None):
@@ -1153,7 +1167,7 @@ def do_upload(issue, state, names, pkgs, before=None):
             continue
         if name not in pkgs or pkgs[name]["input"] != r["input"]:
             messages.append(f"- `{name}`: the port or the overlay changed after the review. "
-                            f"Build it again (`gh workflow run ppa.yml -f packages={name}`).")
+                            f"Build it again ({rebuild_hint(name, force=False)}).")
             continue
         if time.monotonic() - started > UPLOAD_BUDGET:
             messages.append(f"- `{name}`: not uploaded, because the job would run longer than GitHub "
@@ -1184,7 +1198,8 @@ def do_upload(issue, state, names, pkgs, before=None):
                     messages.append(f"- `{name}`: the artifact does not match the reviewed version "
                                     f"({', '.join(differs)}). Build it again ({rebuild_hint(name)}).")
                     continue
-                proc = subprocess.run([f"{SCRIPTS}/upload.sh", name], env=dict(os.environ, BUILD_DIR=build_dir),
+                proc = subprocess.run([f"{SCRIPTS}/upload.sh", "--series", CONFIG["series"], name],
+                                      env=dict(os.environ, BUILD_DIR=build_dir),
                                       capture_output=True, text=True, timeout=UPLOAD_TIMEOUT)
         except subprocess.TimeoutExpired as e:
             stderr = e.stderr.decode(errors="replace") if isinstance(e.stderr, bytes) else (e.stderr or "")

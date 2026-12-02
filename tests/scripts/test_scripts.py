@@ -8,12 +8,14 @@ import argparse
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 import urllib.error
+import zipfile
 from unittest import mock
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
@@ -204,12 +206,17 @@ class Commands(unittest.TestCase):
             if cmd[0].endswith("/upload.sh"):
                 raise AssertionError("no upload")
             return real_run(cmd, *args, **kwargs)
-        with mock.patch.object(lp, "ppa_latest", return_value={"version": "1-1+gu7.1~26.10"}), \
+        with mock.patch.dict(approve.CONFIG, series="tenacious"), \
+                mock.patch.object(lp, "ppa_latest", return_value={"version": "1-1+gu7.1~26.10"}), \
                 mock.patch.object(approve, "download_artifact", side_effect=download), \
                 mock.patch.object(approve.subprocess, "run", side_effect=run):
             messages = approve.do_upload(None, s, ["unity"], {"unity": {"input": "x"}})
+            ## After a change of the port, a build without force
+            changed = approve.do_upload(None, s, ["unity"], {"unity": {"input": "y"}})
         self.assertIn("does not match the reviewed version (VERSION)", messages[0])
-        self.assertIn("force=true", messages[0])
+        ## Only in the series of the issue
+        self.assertIn("-f packages=unity -f series=tenacious -f force=true`", messages[0])
+        self.assertIn("-f packages=unity -f series=tenacious`", changed[0])
         self.assertIn("unity", s["review"])
 
     def test_upload_without_names_only_before_the_command(self):
@@ -251,7 +258,10 @@ class Commands(unittest.TestCase):
         s = state(review={"unity": {"source": "unity", "version": "1-1+gu7.2~26.10", "base": "1-1",
                                     "fingerprint": "f", "input": "x", "run_id": "5", "artifact": "source-unity"}})
 
+        targets, uploads = [], []
+
         def download(run_id, name, target):
+            targets.append(target)
             os.makedirs(target)
             with open(os.path.join(target, "result.env"), "w") as f:
                 f.write("STATUS=built\nVERSION=1-1+gu7.2~26.10\nFINGERPRINT=f\nINPUT=x\n")
@@ -260,14 +270,48 @@ class Commands(unittest.TestCase):
 
         def run(cmd, *args, **kwargs):
             if cmd[0].endswith("/upload.sh"):
+                uploads.append((cmd[1:], kwargs["env"]["BUILD_DIR"]))
                 return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
             return real_run(cmd, *args, **kwargs)
-        with mock.patch.object(lp, "ppa_latest", return_value={"version": "1-1+gu7.1~26.10"}), \
+        ## The issue of the second series: upload.sh reads the build of its series
+        with mock.patch.dict(approve.CONFIG, series="tenacious"), \
+                mock.patch.object(lp, "ppa_latest", return_value={"version": "1-1+gu7.1~26.10"}), \
                 mock.patch.object(approve, "download_artifact", side_effect=download), \
                 mock.patch.object(approve.subprocess, "run", side_effect=run):
             messages = approve.do_upload(None, s, ["unity"], {"unity": {"input": "x"}})
         self.assertIn("uploaded to `ppa:", messages[0])
+        self.assertEqual(uploads[0][0], ["--series", "tenacious", "unity"])
+        self.assertEqual(targets[0], os.path.join(uploads[0][1], "tenacious", "unity"))
         self.assertEqual(s["uptodate"]["unity"], {"version": "1-1+gu7.2~26.10", "base": "1-1", "input": "x"})
+
+    def test_upload_sh_reads_the_build_of_its_series(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "tenacious", "unity"))
+            with open(os.path.join(tmp, "tenacious", "unity", "result.env"), "w") as f:
+                f.write("STATUS=uptodate\n")
+            proc = subprocess.run([os.path.join(ROOT, "scripts", "upload.sh"), "--series", "tenacious", "--simulate",
+                                   "unity"], env=dict(os.environ, BUILD_DIR=tmp, GPG_KEY_ID="test"),
+                                  capture_output=True, text=True)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("unity was not built (uptodate)", proc.stdout + proc.stderr)
+
+    def test_the_artifact_is_asked_for_by_name(self):
+        """A ppa.yml run of two series can have more artifacts than one page."""
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr("result.env", "STATUS=built\n")
+        paths = []
+
+        def github(method, path, data=None, raw=False):
+            paths.append(path)
+            if raw:
+                return archive.getvalue()
+            return {"artifacts": [{"name": "source-tenacious-unity", "expired": False,
+                                   "archive_download_url": "https://example.org/zip"}]}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(approve, "github", side_effect=github):
+            self.assertTrue(approve.download_artifact("5", "source-tenacious-unity", os.path.join(tmp, "a")))
+            self.assertTrue(os.path.exists(os.path.join(tmp, "a", "result.env")))
+        self.assertTrue(paths[0].endswith("/actions/runs/5/artifacts?name=source-tenacious-unity&per_page=100"))
 
     def test_command_time(self):
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
@@ -455,6 +499,19 @@ class CheckBehind(unittest.TestCase):
         self.assertEqual(s["behind"]["firefox"]["base"], "160.0.1-1")
         self.assertEqual(s["behind"]["nux"]["hold"], "until a patch applies")
         self.assertEqual(sorted(s["uptodate"]), ["hud"])
+
+    def test_mozilla_releases_only_in_the_issue_of_the_first_series(self):
+        """The Mozilla releases do not depend on the series; a port that is
+        behind is an item of each series."""
+        s = state(mozilla={"firefox": {"release": "161.0", "debian": "160.0.1-1", "since": "2026-11-20T00:00:00Z"}})
+        with mock.patch.dict(approve.CONFIG, series="tenacious", all_series=["stonking", "tenacious"]), \
+                mock.patch.object(lp, "ppa_sources", return_value=self.staging), \
+                mock.patch.object(lp, "debian_version", return_value=("160.0.1-1", "unstable")), \
+                mock.patch.object(lp, "ubuntu_version", side_effect=lambda source, series: self.ubuntu[source]), \
+                mock.patch.object(approve, "mozilla_release", side_effect=AssertionError("Mozilla asked")):
+            approve.check_behind(s, self.pkgs)
+        self.assertEqual(s["mozilla"], {})
+        self.assertIn("firefox", s["behind"])
 
     def test_rows_after_a_day_and_failed_builds(self):
         now = approve.utc_now()
@@ -663,10 +720,12 @@ class AddReview(unittest.TestCase):
     def test_uptodate_drops_the_version_for_review_and_records_failed_builds(self):
         s = state(review={"unity": {"version": "1-1+gu7.3~26.10", "base": "1-1", "input": "old"}},
                   failed_builds={"hud": {"run_id": "1", "since": "2026-11-20T00:00:00Z"}})
-        jobs = {"jobs": [{"name": "plan", "conclusion": "success"},
-                         {"name": "build (unity)", "conclusion": "success"},
-                         {"name": "build (hud)", "conclusion": "success"},
-                         {"name": "build (nux)", "conclusion": "failure"}]}
+        ## The jobs of a ppa.yml run of two series (BUILD_JOB, see WorkflowContract)
+        jobs = {"jobs": [{"name": "ppa (stonking) / plan", "conclusion": "success"},
+                         {"name": "ppa (stonking) / build (unity)", "conclusion": "success"},
+                         {"name": "ppa (stonking) / build (hud)", "conclusion": "success"},
+                         {"name": "ppa (stonking) / build (nux)", "conclusion": "failure"},
+                         {"name": "ppa (tenacious) / build (hud)", "conclusion": "failure"}]}
         with tempfile.TemporaryDirectory() as tmp:
             directory = os.path.join(tmp, "unity")
             os.makedirs(directory)
@@ -683,6 +742,79 @@ class AddReview(unittest.TestCase):
         self.assertEqual(s["uptodate"]["unity"], {"version": "1-1+gu7.2~26.10", "base": "1-1", "input": "new"})
         self.assertEqual(sorted(s["failed_builds"]), ["nux"])
         self.assertEqual(s["failed_builds"]["nux"]["run_id"], "7")
+
+
+class RunCommand(unittest.TestCase):
+    """The commands in the comments of the issue, and the reply also when a
+    command or the update of the issue fails."""
+
+    def run_text(self, text, **patches):
+        calls = []
+        handlers = {name: mock.MagicMock(side_effect=lambda *a, n=name: calls.append((n, a)) or [f"- {n}"])
+                    for name in ("do_upload", "do_reject", "do_promote", "do_retry", "do_ported")}
+        handlers.update(patches)
+        with mock.patch.object(approve, "packages", return_value={"unity": {}}), \
+                mock.patch.object(approve, "command_time", return_value="T"), \
+                mock.patch.object(approve, "refresh", patches.get("refresh", mock.MagicMock())), \
+                mock.patch.multiple(approve, **{n: h for n, h in handlers.items() if n != "refresh"}):
+            return approve.run_command("issue", "state", text), calls
+
+    def test_commands(self):
+        pkgs = {"unity": {}}
+        reply, calls = self.run_text("/upload unity zim=1-1+gu7.2~26.10\nThe rest of the comment.")
+        self.assertEqual(calls, [("do_upload", ("issue", "state", ["unity", "zim=1-1+gu7.2~26.10"], pkgs, "T"))])
+        self.assertTrue(reply.startswith("`/upload unity zim=1-1+gu7.2~26.10`\n\n- do_upload"))
+        _, calls = self.run_text("/promote --dry-run nemo --force")
+        self.assertEqual(calls, [("do_promote", ("state", ["nemo"], True, pkgs, True, "T"))])
+        _, calls = self.run_text("/retry unity 1-1+gu7.2~26.10")
+        self.assertEqual(calls, [("do_retry", ("unity", "1-1+gu7.2~26.10"))])
+        _, calls = self.run_text("/ported all")
+        self.assertEqual(calls, [("do_ported", ("state", ["all"]))])
+        _, calls = self.run_text("/reject unity")
+        self.assertEqual(calls, [("do_reject", ("state", ["unity"]))])
+        for text in ("/reject", "/retry unity", "/ported", "/uplaod unity"):
+            reply, calls = self.run_text(text)
+            self.assertEqual(calls, [])
+            self.assertIn("Unknown command", reply)
+        self.assertIsNone(self.run_text("Thanks, looks good.")[0])
+
+    def test_a_failure_is_in_the_reply(self):
+        reply, _ = self.run_text("/reject unity", do_reject=mock.MagicMock(side_effect=ValueError("broken")),
+                                 refresh=mock.MagicMock(side_effect=OSError("down")))
+        self.assertIn("The command failed: `ValueError: broken`", reply)
+        self.assertIn("Updating the issue failed: `OSError: down`", reply)
+
+
+class WorkflowContract(unittest.TestCase):
+    """approve.py reads the jobs and artifacts of a ppa.yml run by their names.
+    A job without a name: key is named after its id and its matrix values, and
+    the jobs of a called workflow after the caller: "ppa (stonking) / build
+    (unity)". A second matrix key or a name: key would change the names."""
+
+    @staticmethod
+    def job(workflow, job_id):
+        with open(os.path.join(ROOT, ".github", "workflows", workflow)) as f:
+            match = re.search(rf"^  {job_id}:\n((?:    .*\n|\s*\n)*)", f.read(), re.M)
+        return match.group(1) if match else ""
+
+    def test_build_jobs_and_artifacts(self):
+        caller, build = self.job("ppa.yml", "ppa"), self.job("ppa-series.yml", "build")
+        self.assertIn("uses: ./.github/workflows/ppa-series.yml", caller)
+        self.assertRegex(caller, r"\n      matrix:\n        series: [^\n]*\n(?!        \S)")
+        self.assertRegex(build, r"\n      matrix:\n        package: [^\n]*\n(?!        \S)")
+        for text in (caller, build):
+            self.assertNotRegex(text, re.compile(r"^    name:", re.M))
+        jobs = {"jobs": [{"name": "ppa (tenacious) / build (unity)", "conclusion": "failure"},
+                         {"name": "ppa (stonking) / build (hud)", "conclusion": "failure"}]}
+        with mock.patch.dict(approve.CONFIG, series="tenacious"), \
+                mock.patch.object(approve, "github", return_value=jobs):
+            self.assertEqual(approve.build_conclusions("1"), {"unity": "failure"})
+        ## The artifacts of a series, which add-review records and /upload
+        ##  downloads by name
+        self.assertIn("name: source-${{ inputs.series }}-${{ matrix.package }}", build)
+        upload = self.job("ppa-series.yml", "upload")
+        self.assertIn('prefix=source-"$SERIES"-', upload)
+        self.assertIn('add-review --run-id "$GITHUB_RUN_ID" --artifact-prefix "$prefix"', upload)
 
 
 class Promote(unittest.TestCase):
