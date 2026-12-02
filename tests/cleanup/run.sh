@@ -21,7 +21,7 @@ while [[ ${1:-} == --* ]]; do
 	esac
 done
 groups=( "$@" )
-[[ ${#groups[@]} -gt 0 ]] || groups=( alternatives mozilla copies profiles locations links scenarios snaps pin )
+[[ ${#groups[@]} -gt 0 ]] || groups=( alternatives mozilla copies profiles locations links scenarios snaps pin prerm )
 engine=$(command -v podman || command -v docker) || { echo "run.sh: podman or docker is needed" >&2; exit 1; }
 mode=ro
 [[ -z ${update} ]] || mode=rw

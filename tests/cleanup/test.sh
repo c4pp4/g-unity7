@@ -32,6 +32,8 @@
 ##                installed, and the configuration files of PulseAudio
 ##  pin           unattended-upgrades with the pins of g-unity7-apt-pin, when
 ##                Ubuntu publishes a security update and the PPA its rebuild
+##  prerm         the prerm of a port with files of its own when the Ubuntu
+##                version replaces it, such as after ppa-purge
 
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
@@ -602,6 +604,50 @@ group_copies() {
 	chmod 755 /usr/local/bin/df
 	run "too little space: --dry-run, 2" bash -c "printf '2\n' | ${cleanup} --dry-run"
 	rm /usr/local/bin/df
+
+	## The snap is started while the profiles are copied (C6 of the test in the
+	##  VM): the copy is made, and the snap stays with a message how to remove it
+	mv /usr/libexec/g-unity7/copy-snap-profiles /usr/libexec/g-unity7/copy-snap-profiles.real
+	cat > /usr/libexec/g-unity7/copy-snap-profiles <<-'EOF'
+		#!/bin/bash
+		(exec -a /snap/thunderbird/401/thunderbird sleep 300) >/dev/null 2>&1 &
+		exec /usr/libexec/g-unity7/copy-snap-profiles.real "$@"
+	EOF
+	chmod 755 /usr/libexec/g-unity7/copy-snap-profiles
+	run "the snap is started during the copy: 2, 1, confirm" bash -c "printf '2\n1\ny\n' | ${cleanup}"
+	pkill -f /snap/thunderbird/ || true
+	mv /usr/libexec/g-unity7/copy-snap-profiles.real /usr/libexec/g-unity7/copy-snap-profiles
+	echo "-- snaps: $(ls /tmp/snaps | tr '\n' ' ')"
+	files "${carol}"/.thunderbird
+}
+
+## The prerm of a port with files of its own, such as the AppArmor rules of
+##  transmission-gtk (prerm_remove_on_downgrade in scripts/lib.sh): replaced by
+##  the Ubuntu version, such as after ppa-purge, it removes them, which dpkg
+##  would keep as obsolete conffiles; another G Unity⁷ version keeps them
+group_prerm() {
+	local repo=${repos}/prerm dir conf=/etc/foo/g-unity7.conf
+	state_packages=( foo )
+	dir=$(mktemp -d)
+	mkdir -p "${dir}"/debian
+	(cd "${dir}" && source "${work}"/scripts/lib.sh && prerm_remove_on_downgrade foo "${conf}")
+	tree=$(mktemp -d)
+	mkdir -p "${tree}"/DEBIAN "${tree}"/etc/foo
+	echo rules > "${tree}${conf}"
+	echo "${conf}" > "${tree}"/DEBIAN/conffiles
+	grep -vx '#DEBHELPER#' "${dir}"/debian/foo.prerm > "${tree}"/DEBIAN/prerm
+	chmod 755 "${tree}"/DEBIAN/prerm
+	mkdeb "${repo}" foo 1.0-1a+gu7.1~26.10
+	mkdeb "${repo}" foo 1.0-1a+gu7.2~26.10
+	unset tree
+	mkdeb "${repo}" foo 1.0-1
+	index "${repo}"
+	use_repositories "${repo}"
+	for version in 1.0-1a+gu7.1~26.10 1.0-1a+gu7.2~26.10 1.0-1; do
+		run "foo ${version}" apt-get install -y -qq --allow-downgrades foo="${version}"
+		echo "-- ${conf}: $([[ -e ${conf} ]] && echo present || echo absent)"
+		echo
+	done
 }
 
 ## Where the snap profiles are: the XDG directory of the installed revision,
@@ -950,6 +996,7 @@ case ${group} in
 	scenarios) group_scenarios ;;
 	snaps) group_snaps ;;
 	pin) group_pin ;;
+	prerm) group_prerm ;;
 	*) echo "test.sh: unknown group ${group}" >&2; exit 2 ;;
 esac > "${out}"
 

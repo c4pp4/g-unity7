@@ -116,3 +116,37 @@ Firefox: not installed
 Thunderbird: unchanged; the copy of the snap profiles needs 1 MB in /, which has 49 MB free. Free some space and run g-unity7-cleanup again.
 state: firefox thunderbird thunderbird-l10n-cs 
 
+### the snap is started during the copy: 2, 1, confirm
+Firefox is not installed.
+G Unity⁷ provides a Firefox package with Unity's global menu:
+  1) Install the G Unity⁷ package (recommended)
+  2) Do not install it
+
+Both the G Unity⁷ Thunderbird package and the Thunderbird snap are installed:
+  1) Copy the snap profiles for alice, bob and carol and remove the snap (recommended)
+  2) Keep the snap as well
+
+Firefox and Thunderbird (5):
+  Firefox: not installed
+  Thunderbird, user alice: add the profiles in /home/alice/snap/thunderbird/common/.thunderbird to /home/alice/.thunderbird (1 MB); the default profile stays
+  Thunderbird, user bob: add the profiles in /home/bob/snap/thunderbird/common/.thunderbird to /home/bob/.thunderbird (1 MB); the default profile stays
+  Thunderbird, user carol: copy /home/carol/snap/thunderbird/common/.thunderbird to /home/carol/.thunderbird (1 MB)
+  Thunderbird: remove the snap (snapd saves a snapshot of its data)
+
+Packages apt will remove: none
+
+To keep a package, run: sudo g-unity7-cleanup --keep <package>
+Copied /home/alice/snap/thunderbird/common/.thunderbird/p.default to /home/alice/.thunderbird/p.default-snap
+Copied /home/bob/snap/thunderbird/common/.thunderbird/p.default to /home/bob/.thunderbird/p.default-snap
+Copied /home/carol/snap/thunderbird/common/.thunderbird to /home/carol/.thunderbird
+Set /home/carol/.thunderbird/c.default as the default profile
+g-unity7-cleanup: the thunderbird snap was started after its profiles were copied; close it and remove it with: sudo snap remove thunderbird
+[exit 1]
+state: firefox thunderbird thunderbird-l10n-cs 
+
+-- snaps: thunderbird 
+carol:carol 700 /home/carol/.thunderbird/
+carol:carol 600 /home/carol/.thunderbird/.g-unity7-snap-copy
+carol:carol 755 /home/carol/.thunderbird/c.default/
+carol:carol 600 /home/carol/.thunderbird/installs.ini
+carol:carol 644 /home/carol/.thunderbird/profiles.ini

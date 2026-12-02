@@ -1,0 +1,16 @@
+### foo 1.0-1a+gu7.1~26.10
+state: foo 
+
+-- /etc/foo/g-unity7.conf: present
+
+### foo 1.0-1a+gu7.2~26.10
+state: foo 
+
+-- /etc/foo/g-unity7.conf: present
+
+### foo 1.0-1
+dpkg: warning: downgrading foo (1.0-1a+gu7.2~26.10) to (1.0-1)
+state: foo 
+
+-- /etc/foo/g-unity7.conf: absent
+
