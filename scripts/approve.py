@@ -99,6 +99,11 @@ META = "g-unity7-meta"
 ##  commit of its own in the state was checked against this one.
 PORTED_BASE = "611f038323f8eb05c252c29105b88106815e7946"
 OVERLAY_REPO = "c4pp4/gentoo-unity7"
+## g-unity7-desktop was compared with the seeds (desktop, desktop-recommends)
+##  of this version of ubuntu-unity-meta. The issue of a new series starts
+##  from it, so that it shows a newer version; /ported records the next
+##  comparison in the issue.
+SEEDS_CHECKED = "0.30"
 ## Seconds between two checks for changes of the overlay and the archive, and
 ##  how long a package is behind Ubuntu or Debian before the issue shows it
 DRIFT_INTERVAL = 24 * 60 * 60
@@ -170,17 +175,18 @@ def label_names(issue):
     return {label["name"] for label in issue.get("labels", [])}
 
 
-def find_issue():
-    """The approval issue of the series is the oldest issue with the label and
-    the label of the series. For the first series of SERIES, it is also the
-    oldest issue with the label and no series label, from the time with one
-    series; save() adds the series label to it. The workflows take the series
-    of a command from the label of its issue."""
+def find_issue(series=None):
+    """The approval issue of the series (by default CONFIG["series"]) is the
+    oldest issue with the label and the label of the series. For the first
+    series of SERIES, it is also the oldest issue with the label and no series
+    label, from the time with one series; save() adds the series label to it.
+    The workflows take the series of a command from the label of its issue."""
+    series = series or CONFIG["series"]
     issues = [i for i in github("GET", f"/repos/{repo()}/issues?labels={LABEL}&state=all&per_page=100")
               if "pull_request" not in i]
-    label = SERIES_LABEL.format(CONFIG["series"])
+    label = SERIES_LABEL.format(series)
     found = [i for i in issues if label in label_names(i)]
-    if not found and CONFIG["series"] == CONFIG["all_series"][0]:
+    if not found and series == CONFIG["all_series"][0]:
         found = [i for i in issues if not any(n.startswith(SERIES_LABEL.format("")) for n in label_names(i))]
     return min(found, key=lambda i: i["number"]) if found else None
 
@@ -553,6 +559,24 @@ def overlay_drift(ported, pkgs):
     return drift
 
 
+def take_over_overlay(state):
+    """Take over the overlay items checked with /ported (the overlay commits in
+    state["ported"]) from the issue of the series that checked the overlay
+    changes last (state["overlay_checked"]), once this series takes its place,
+    such as when the former one gets an OVERLAY_REF. Its issue then shows the
+    changes since these commits, not those since PORTED_BASE."""
+    if state.get("overlay_checked"):
+        return
+    latest = None
+    for series in CONFIG["all_series"]:
+        other = load_state(find_issue(series)) if series != CONFIG["series"] else {}
+        if other.get("overlay_checked") and (not latest or other["overlay_checked"] > latest["overlay_checked"]):
+            latest = other
+    if latest:
+        state["ported"].update({key: value for key, value in latest["ported"].items()
+                                if key != "ubuntu-unity-meta" and not key.startswith("archive:")})
+
+
 def check_drift(state, pkgs):
     """Find what may need a change of the ports: the overlay changes (see
     overlay_drift), only in the issue of CONFIG["overlay_series"], so that two
@@ -564,11 +588,18 @@ def check_drift(state, pkgs):
     until they change again."""
     series = CONFIG["series"]
     ported = state["ported"]
-    drift = overlay_drift(ported, pkgs) if series == CONFIG.get("overlay_series") else {}
+    drift = {}
+    if series == CONFIG.get("overlay_series"):
+        take_over_overlay(state)
+        drift = overlay_drift(ported, pkgs)
+        state["overlay_checked"] = utc_now()
+    elif not CONFIG.get("overlay_series"):
+        print("::warning::No series that CI uploads is built from the overlay's master (OVERLAY_REF "
+              "empty), so no issue shows the overlay changes.")
 
     seeds, _ = lp.ubuntu_version("ubuntu-unity-meta", series)
     if seeds:
-        checked = ported.setdefault("ubuntu-unity-meta", seeds)
+        checked = ported.setdefault("ubuntu-unity-meta", SEEDS_CHECKED)
         if seeds != checked:
             drift["ubuntu-unity-meta"] = {
                 "value": seeds,

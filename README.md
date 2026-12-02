@@ -347,7 +347,12 @@ Debian has not packaged after three days, and the overlay changes that the
 ports may need, which `/ported` records as checked. The overlay changes are in
 the issue of only one series, the first that CI uploads from the overlay's
 master (`OVERLAY_REF` empty), so that two issues do not show the same items.
-A comment announces each new item.
+When another series takes this place, such as when the overlay moves on to the
+next Ubuntu release and the former series gets an `OVERLAY_REF`, its issue
+takes over the overlay commits that `/ported` recorded. The issue of a new
+series starts from the seeds of Ubuntu Unity that `g-unity7-desktop` was last
+compared with (`SEEDS_CHECKED` in `approve.py`). A comment announces each new
+item.
 
 The issue keeps its state, such as the versions for review and the checked
 items, in a comment at the top of its body: JSON compressed with gzip, in base64

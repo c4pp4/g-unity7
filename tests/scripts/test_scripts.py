@@ -329,15 +329,41 @@ class CheckDrift(unittest.TestCase):
 
     def test_overlay_changes_only_in_the_issue_of_the_overlay_series(self):
         """Only the issue of CONFIG["overlay_series"] shows the overlay changes;
-        the issue of another series shows the archive items and its seeds."""
+        the issue of another series shows the archive items and its seeds. A
+        new issue compares the seeds with SEEDS_CHECKED."""
         self.assertEqual(approve.CONFIG["overlay_series"], approve.CONFIG["all_series"][0])
         s = state()
         with mock.patch.dict(approve.CONFIG, series="tenacious", overlay_series="stonking"), \
                 mock.patch.object(approve, "overlay_drift", side_effect=AssertionError("overlay checked")):
             self.run_check(s, {"ubuntu-unity-meta": ("0.31", "Release"),
                                "nemo-engrampa": ("1.0-1", "Release")}, new_dirs=["unity-base/new"])
-        self.assertEqual(sorted(s["drift"]), ["archive:nemo-engrampa"])
-        self.assertEqual(s["ported"]["ubuntu-unity-meta"], "0.31")
+        self.assertEqual(sorted(s["drift"]), ["archive:nemo-engrampa", "ubuntu-unity-meta"])
+        self.assertIn(f"`0.31` instead of `{approve.SEEDS_CHECKED}`", s["drift"]["ubuntu-unity-meta"]["text"])
+        self.assertNotIn("overlay_checked", s)
+
+    def test_a_new_overlay_series_takes_over_the_checked_overlay_items(self):
+        """When another series becomes the overlay series, its issue takes over
+        the overlay commits that /ported recorded in the issue that checked the
+        overlay last, but not the seeds and archive items of that series."""
+        old = state(ported={"unity": "a" * 40, "eclass": "h" * 40, "overlay:new": "h" * 40,
+                            "ubuntu-unity-meta": "0.29", "archive:nemo-engrampa": "older"},
+                    overlay_checked="2026-12-01T00:00:00Z")
+        issues = {"stonking": {"number": 1, "body": f"<!-- g-unity7-state\n{approve.encode_state(old)}\n-->"}}
+        s = state()
+        with mock.patch.dict(approve.CONFIG, series="tenacious", overlay_series="tenacious",
+                             all_series=["stonking", "tenacious"]), \
+                mock.patch.object(approve, "find_issue", side_effect=lambda series=None: issues.get(series)) as find:
+            self.run_check(s, {"ubuntu-unity-meta": ("0.30", "Release")})
+            self.assertEqual(s["ported"]["unity"], "a" * 40)
+            self.assertEqual(s["ported"]["ubuntu-unity-meta"], approve.SEEDS_CHECKED)
+            self.assertNotIn("archive:nemo-engrampa", s["ported"])
+            self.assertEqual(sorted(s["drift"]), ["unity"])
+            self.assertIn("1 file since `aaaaaaa`", s["drift"]["unity"]["text"])
+            self.assertTrue(s["overlay_checked"])
+            ## Only once
+            find.reset_mock()
+            self.run_check(s, {"ubuntu-unity-meta": ("0.30", "Release")})
+            find.assert_not_called()
 
     def test_checked_items_and_new_seeds(self):
         s = state(ported={"unity": "h" * 40, "eclass": "h" * 40, "ubuntu-unity-meta": "0.30",
