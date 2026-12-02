@@ -1007,7 +1007,9 @@ def notify_new(issue, state, commit_time=None):
         state["inactive_warned"] = commit_time
 
 
-def refresh(issue, state, pkgs=None):
+def refresh(issue, state, pkgs=None, check=False):
+    """Update the issue. The checks for overlay and archive changes and for the
+    packages behind run once a day (DRIFT_INTERVAL), or now with check."""
     pkgs = pkgs or packages()
     state["promote"], state["stale"] = promote_rows(pkgs, state["promote"])
     check_main(state)
@@ -1018,7 +1020,7 @@ def refresh(issue, state, pkgs=None):
                 del state[section][name]
     ## One check failing does not stop the other; both run again at the next
     ##  refresh until both succeed
-    if drift_due(state):
+    if check or drift_due(state):
         checked = True
         for check, what in ((check_drift, "overlay and archive changes"),
                             (check_behind, "packages behind Ubuntu, Debian and Mozilla")):
@@ -1538,7 +1540,7 @@ def cmd_comment(args):
 def cmd_refresh(args):
     issue = find_issue()
     state = load_state(issue)
-    refresh(issue, state)
+    refresh(issue, state, check=args.check)
     ## The scheduled run fails, and GitHub sends a notice of it
     if state["foreign"]:
         sys.exit(f"approve.py: ppa:{CONFIG['main']} has versions that /promote did not copy from "
@@ -1557,6 +1559,8 @@ def main():
     sub = parser.add_subparsers(required=True)
 
     p = sub.add_parser("refresh", help="update the issue")
+    p.add_argument("--check", action="store_true", help="check for overlay and archive changes and for the "
+                                                         "packages behind now, not only once a day")
     p.set_defaults(func=cmd_refresh)
 
     p = sub.add_parser("state", help="print the state JSON of the issue")

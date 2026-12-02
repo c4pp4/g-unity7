@@ -1378,6 +1378,28 @@ class Refresh(unittest.TestCase):
         behind.assert_called_once()
         self.assertEqual(s["drift_checked"], "")
 
+    def test_check_runs_the_daily_checks_now(self):
+        """The checks run once a day, or at once with check, which review.yml
+        with the input check passes as --check."""
+        for check, calls in ((False, 0), (True, 1)):
+            s = state(drift_checked=approve.utc_now())
+            with mock.patch.object(approve, "promote_rows", return_value=({}, [])), \
+                    mock.patch.object(lp, "foreign_sources", return_value=[]), \
+                    mock.patch.object(approve, "check_drift") as drift, \
+                    mock.patch.object(approve, "check_behind") as behind, \
+                    mock.patch.object(approve, "last_commit_time", return_value=None), \
+                    mock.patch.object(approve, "save", return_value=None), \
+                    mock.patch.object(approve, "notify_new"):
+                approve.refresh(None, s, {"unity": {"source": "unity"}}, check=check)
+            self.assertEqual((drift.call_count, behind.call_count), (calls, calls))
+        refresh = WorkflowContract.job("review.yml", "refresh")
+        self.assertIn("CHECK: ${{ inputs.check && '--check' || '' }}", refresh)
+        self.assertIn('scripts/approve.py --series "$SERIES" refresh $CHECK', refresh)
+        with mock.patch.object(sys, "argv", ["approve.py", "refresh", "--check"]), \
+                mock.patch.object(approve, "cmd_refresh") as cmd:
+            approve.main()
+        self.assertTrue(cmd.call_args[0][0].check)
+
 
 class MainWatch(unittest.TestCase):
     STAGING = "https://api.launchpad.net/devel/~c4pp4/+archive/ubuntu/g-unity7-staging"
@@ -1421,7 +1443,7 @@ class MainWatch(unittest.TestCase):
                 mock.patch.object(approve, "load_state", return_value=s), \
                 mock.patch.object(approve, "refresh"), \
                 self.assertRaises(SystemExit) as raised:
-            approve.cmd_refresh(argparse.Namespace())
+            approve.cmd_refresh(argparse.Namespace(check=False))
         self.assertIn("did not copy", str(raised.exception.code))
 
     def test_a_launchpad_error_keeps_the_last_check(self):

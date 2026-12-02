@@ -22,6 +22,10 @@ on:
         description: Series of the command (empty for the first one)
         required: false
         default: ''
+      check:
+        description: With an empty command, check for overlay and archive changes and for the packages behind now, not only once a day
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -80,7 +84,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           STAGING_FROZEN: ${{ vars.STAGING_FROZEN }}
           SERIES: ${{ matrix.series }}
-        run: scripts/approve.py --series "$SERIES" refresh
+          CHECK: ${{ inputs.check && '--check' || '' }}
+        run: scripts/approve.py --series "$SERIES" refresh $CHECK
 
   ## /upload signs the source packages
   command:
