@@ -166,7 +166,7 @@ tests/
                           discover -s tests/cleanup)
   staging/                apt simulation (check.sh) and a real installation (install.sh) from a PPA
   switch-series.sh        switch a test container to the series it tests
-Containerfile             the build container (Ubuntu of the series)
+Containerfile             the build container (Ubuntu 26.10, for the source packages of each series)
 .github/workflows/
   ppa.yml                 run ppa-series.yml for each series that CI uploads, the oldest first
   ppa-series.yml          build the changed packages of a series, upload them or queue them for review
@@ -244,7 +244,10 @@ Optional settings:
   for the relations with a G Unity⁷ version in `debian/control`, which are
   written for the first series: `[eog]=50.4-1a` turns `eog (>= 50.3-1a+gu7)`
   and `eog (<< 50.3-1a+gu7)` into `50.4-1a+gu7`. A package without such a
-  relation stops the build.
+  relation stops the build. Once Ubuntu passes a base, such as with a security
+  update, `check.sh` warns about the relation (the pins of `g-unity7-apt-pin`
+  still keep the G Unity⁷ version), and the next change of the metapackage
+  updates it.
 - `UBUNTU_SERIES` takes the source from an older Ubuntu release when Ubuntu
   has removed it. `DSC_SHA256` is then the SHA256 of its `.dsc`.
 - `DEBIAN_REPLACES` lists the files of `packages/<package>/debian/` that

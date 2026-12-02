@@ -10,11 +10,15 @@
 ##  Each relation of g-unity7-desktop with a G Unity⁷ version must work: the
 ##  first package of a group in Depends or Recommends with one comes in its
 ##  G Unity⁷ version (apt leaves out a Recommends that it cannot satisfy, or
-##  takes another alternative), the Ubuntu versions do not satisfy it, and the
-##  PPA version does; Breaks applies to the Ubuntu versions and not to the PPA
-##  version. With i386 builds of GTK 3 and IBus in the PPA, g-unity7-desktop
-##  must also install next to their i386 libraries, which Steam and Wine
-##  install (Multi-Arch: same needs the same version for each architecture).
+##  takes another alternative), which satisfies it; Breaks does not apply to the
+##  PPA version. An Ubuntu version that satisfies a relation, or that Breaks does
+##  not apply to, is only a warning: an Ubuntu update after the base of the
+##  relation, such as a security update, which the pins of g-unity7-apt-pin
+##  keep out until the PPA has its rebuild. The base is updated with the next
+##  change of the metapackage. With i386 builds of GTK 3 and IBus in the PPA,
+##  g-unity7-desktop must also install next to their i386 libraries, which Steam
+##  and Wine install (Multi-Arch: same needs the same version for each
+##  architecture).
 ##
 ##    podman run --rm -v "$PWD":/work:ro,Z docker.io/library/ubuntu:26.10 \
 ##      /work/tests/staging/check.sh [staging|main] [<series>]
@@ -115,6 +119,8 @@ versions() {
 }
 relation_re='^([a-z0-9.+-]+)(:any)? \(([<>=]+) ([^)]+)\)$'
 checked=0
+## The relations whose base an Ubuntu version has passed: "<package> <version>"
+outdated=()
 while read -r field group; do
 	first=${group%%|*}
 	first=${first% }
@@ -124,8 +130,7 @@ while read -r field group; do
 	if [[ ${field} == Breaks ]]; then
 		[[ ${op} == "<<" ]] || { problems+=( "Breaks: ${first} is not a << relation" ); continue; }
 		while read -r v; do
-			dpkg --compare-versions "${v}" lt "${version}" \
-				|| problems+=( "Breaks: ${first} does not apply to ${package} ${v} from Ubuntu" )
+			dpkg --compare-versions "${v}" lt "${version}" || outdated+=( "${package} ${v}" )
 		done < <(versions "${package}" ubuntu)
 		while read -r v; do
 			! dpkg --compare-versions "${v}" lt "${version}" \
@@ -135,18 +140,24 @@ while read -r field group; do
 	fi
 	[[ ${op} == ">=" ]] || { problems+=( "${field}: ${first} is not a >= relation" ); continue; }
 	while read -r v; do
-		! dpkg --compare-versions "${v}" ge "${version}" \
-			|| problems+=( "${field}: ${package} ${v} from Ubuntu satisfies ${first}, so it does not pull in the G Unity⁷ version" )
+		! dpkg --compare-versions "${v}" ge "${version}" || outdated+=( "${package} ${v}" )
 	done < <(versions "${package}" ubuntu)
 	installed=$(awk -v p="${package}" '$1 == "Inst" && $2 == p { v = ($3 ~ /^\[/) ? $4 : $3; gsub(/[()]/, "", v); print v }' \
 		<<< "${simulation}")
 	if [[ -z ${installed} ]]; then
 		problems+=( "${field}: it does not install ${package} for ${group}" )
+	## Also with an outdated base: the pins must bring the G Unity⁷ version
+	elif [[ ${installed} != *"+${VERSION_TAG}."* ]]; then
+		problems+=( "${field}: it installs ${package} ${installed} instead of the G Unity⁷ version for ${first}" )
 	elif ! dpkg --compare-versions "${installed}" "${op}" "${version}"; then
 		problems+=( "${field}: it installs ${package} ${installed}, which does not satisfy ${first}" )
 	fi
 done < <(for field in Depends Recommends Breaks; do relations "${field}" | sed "s/^/${field} /"; done)
 [[ ${checked} -gt 0 ]] || problems+=( "g-unity7-desktop has no relation with a G Unity⁷ version" )
+if [[ ${#outdated[@]} -gt 0 ]]; then
+	list=$(printf '%s\n' "${outdated[@]}" | sort -u | paste -sd, - | sed 's/,/, /g')
+	echo "::warning::Ubuntu has passed the base of these relations of g-unity7-desktop: ${list}. The pins of g-unity7-apt-pin keep the G Unity⁷ versions; update the bases with the next change of the metapackage (local/g-unity7-meta/debian/control, RELATION_BASES in series/<series>.sh)."
+fi
 
 ## i386: Steam and Wine install GTK 3 and IBus for i386
 i386=
