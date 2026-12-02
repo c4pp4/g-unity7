@@ -1026,6 +1026,23 @@ def build_conclusions(run_id):
         page += 1
 
 
+def first_version_reason(result, patches):
+    """Describe the first version of a source in the series (result.env)
+    against the newest staging version of another series, whose patches the
+    owner has reviewed. build-source.sh uploads it without review when it has
+    the same fingerprint."""
+    for series in CONFIG["all_series"]:
+        other = lp.ppa_latest(result["SOURCE"], CONFIG["staging"], series) if series != CONFIG["series"] else {}
+        if not other:
+            continue
+        if other.get("fingerprint") == result.get("FINGERPRINT"):
+            changes = "the same patches"
+        else:
+            changes = describe_changes(patches, other.get("patches")) or "change outside the patches"
+        return f"new in {CONFIG['series']}, against `{other['version']}` of {series}: {changes}"
+    return "new package"
+
+
 def cmd_add_review(args):
     """Record the builds of a ppa.yml run: the planned packages whose build job
     failed (--planned), the packages that plan.sh could not check (--plan), the
@@ -1085,13 +1102,16 @@ def cmd_add_review(args):
         ## A Launchpad error must not lose the record of the whole run
         try:
             staging = lp.ppa_latest(result["SOURCE"], CONFIG["staging"], CONFIG["series"])
-            reason = describe_changes(new, staging.get("patches")) if staging else "new package"
+            reason = (describe_changes(new, staging.get("patches")) if staging
+                      else first_version_reason(result, new))
+            compared = True
         except Exception as error:
             print(f"::warning::{name}: cannot read the staging version from Launchpad: {error}", file=sys.stderr)
             staging, reason = None, f"not compared with staging (Launchpad error: {error.__class__.__name__})"
+            compared = False
         ## With STAGING_FROZEN, ppa.yml uploads nothing by itself
-        if staging and not result.get("NEEDS_REVIEW"):
-            reason = "the same patches on a new base; staging is frozen"
+        if compared and not result.get("NEEDS_REVIEW"):
+            reason = ("the same patches on a new base" if staging else reason) + "; staging is frozen"
         state["review"][name] = {
             "source": result["SOURCE"],
             "version": result["VERSION"],

@@ -391,11 +391,21 @@ suffix_re="^(.*)\+${VERSION_TAG}\.([0-9]+)~[0-9.]+$"
 ##  upgrade to it then replaces the package of the older series. When an older
 ##  series gets a higher N, the newer one is built again with that N, also if
 ##  nothing changed in it (plan.sh).
+## The newest staging versions of the other series also tell whether the first
+##  version of a series needs review (below) and whether staging has the orig
+##  tarballs (step 9).
+declare -A other_version=() other_fingerprint=()
+for other in "${SERIES[@]}"; do
+	[[ ${other} != "${series}" ]] || continue
+	other_json=$(python3 -I "${REPO_ROOT}"/scripts/lp.py ppa-latest "${SOURCE_NAME}" \
+		--ppa "${PPA_STAGING}" --series "${other}")
+	other_version[${other}]=$(json_get "${other_json}" version)
+	other_fingerprint[${other}]=$(json_get "${other_json}" fingerprint)
+done
 older_n=0
 for older in "${SERIES[@]}"; do
 	[[ ${older} != "${series}" ]] || break
-	older_version=$(json_get "$(python3 -I "${REPO_ROOT}"/scripts/lp.py ppa-latest "${SOURCE_NAME}" \
-		--ppa "${PPA_STAGING}" --series "${older}")" version)
+	older_version=${other_version[${older}]}
 	[[ ${older_version} =~ ${suffix_re} && ${BASH_REMATCH[1]} == "${marked}" ]] || continue
 	if [[ ${BASH_REMATCH[2]} -gt ${older_n} ]]; then
 		older_n=${BASH_REMATCH[2]}
@@ -425,6 +435,16 @@ if [[ ${staging_version} =~ ${suffix_re} ]]; then
 		fi
 		n=$(( staging_n + 1 ))
 	fi
+elif [[ -z ${staging_version} ]]; then
+	## The first version of a series, such as of a new Ubuntu release, needs no
+	##  review when another series has its fingerprint in staging: the same
+	##  patches on another base, as after a new Ubuntu revision
+	for other in "${!other_fingerprint[@]}"; do
+		[[ -n ${other_fingerprint[${other}]} && ${other_fingerprint[${other}]} == "${fingerprint}" ]] || continue
+		needs_review=
+		einfo "${SOURCE_NAME} ${other_version[${other}]} in ${other} has the same fingerprint: no review needed."
+		break
+	done
 fi
 ## Launchpad refuses a version that the staging PPA had, also a deleted one,
 ##  which ppa-latest does not show. The series version makes the versions of
@@ -507,14 +527,19 @@ dpkg-parsechangelog -S Version >/dev/null || die "The generated changelog is not
 einfo "Version ${version}"
 
 ## 9. Source package. The orig tarballs are left out of the upload if the
-##  staging PPA already has a version with the same upstream version. Those of
-##  Firefox and Thunderbird have more than 800 MB.
+##  staging PPA already has a version with the same upstream version, in any
+##  series: Launchpad looks for them in the whole archive. Those of Firefox and
+##  Thunderbird have more than 800 MB.
 orig_opt=-sa
 upstream_of() { local v=${1#*:}; echo "${v%-*}"; }
-if [[ -n ${staging_version} && $(upstream_of "${staging_version}") == "$(upstream_of "${version}")" ]] \
-	&& compgen -G "${work}/${SOURCE_NAME}_$(upstream_of "${version}").orig*" >/dev/null; then
-	orig_opt=-sd
-	einfo "The orig tarball of $(upstream_of "${version}") is already in ${PPA_STAGING} and is not uploaded again."
+upstream=$(upstream_of "${version}")
+if compgen -G "${work}/${SOURCE_NAME}_${upstream}.orig*" >/dev/null; then
+	for v in "${staging_version}" "${other_version[@]}"; do
+		[[ -n ${v} && $(upstream_of "${v}") == "${upstream}" ]] || continue
+		orig_opt=-sd
+		einfo "The orig tarball of ${upstream} is already in ${PPA_STAGING} and is not uploaded again."
+		break
+	done
 fi
 dpkg-buildpackage -S "${orig_opt}" -d -nc -us -uc >"${work}"/dpkg-buildpackage.log 2>&1 \
 	|| { tail -n 30 "${work}"/dpkg-buildpackage.log >&2; die "dpkg-buildpackage failed."; }

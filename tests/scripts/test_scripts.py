@@ -1097,6 +1097,49 @@ class DebianVersion(unittest.TestCase):
                              ("1:131.0-1", "experimental"))
 
 
+class FirstVersionOfASeries(unittest.TestCase):
+    """The issue of a new series shows what differs from the staging version
+    of another series, which the owner has reviewed. build-source.sh asks for no
+    review with the same fingerprint, so it is in the issue only with
+    STAGING_FROZEN."""
+    BASE = "STATUS=built\nPACKAGE=unity\nSOURCE=unity\nVERSION=1-1a+gu7.3~27.04\nBASE=1-1\nINPUT=i\n"
+
+    def setUp(self):
+        self.others = {"stonking": {"version": "1-1a+gu7.3~26.10", "fingerprint": "f1",
+                                    "patches": {"a.patch": "1", "b.patch": "2"}}}
+
+    def reason(self, result, patches):
+        s = state()
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = os.path.join(tmp, "unity")
+            os.makedirs(directory)
+            with open(os.path.join(directory, "result.env"), "w") as f:
+                f.write(self.BASE + result)
+            with open(os.path.join(directory, "patches.txt"), "w") as f:
+                f.write("".join(f"{name} {value}\n" for name, value in patches.items()))
+            args = argparse.Namespace(run_id="7", artifact_prefix="source-tenacious-", dirs=[directory],
+                                      planned=None, plan=None, uploaded=None)
+            with mock.patch.dict(approve.CONFIG, series="tenacious", all_series=["stonking", "tenacious"]), \
+                    mock.patch.object(approve, "find_issue", return_value=None), \
+                    mock.patch.object(approve, "load_state", return_value=s), \
+                    mock.patch.object(lp, "ppa_latest", side_effect=lambda source, ppa, series:
+                                      self.others.get(series, {})), \
+                    mock.patch.object(approve, "refresh"):
+                approve.cmd_add_review(args)
+        return s["review"]["unity"]["reason"]
+
+    def test_reasons(self):
+        against = "new in tenacious, against `1-1a+gu7.3~26.10` of stonking: "
+        self.assertEqual(self.reason("FINGERPRINT=f2\nNEEDS_REVIEW=1\n", {"a.patch": "1", "b.patch": "3"}),
+                         against + "updated: b.patch")
+        self.assertEqual(self.reason("FINGERPRINT=f2\nNEEDS_REVIEW=1\n", {"a.patch": "1", "b.patch": "2"}),
+                         against + "change outside the patches")
+        self.assertEqual(self.reason("FINGERPRINT=f1\nNEEDS_REVIEW=\n", {"a.patch": "1", "b.patch": "2"}),
+                         against + "the same patches; staging is frozen")
+        self.others.clear()
+        self.assertEqual(self.reason("FINGERPRINT=f2\nNEEDS_REVIEW=1\n", {}), "new package")
+
+
 class AddReviewPlan(unittest.TestCase):
     def test_plan_errors_and_uploaded_versions(self):
         s = state(plan_errors={"hud": {"run_id": "1", "since": "2026-11-20T00:00:00Z", "error": "old"},

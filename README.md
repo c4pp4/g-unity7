@@ -317,8 +317,12 @@ Nothing reaches users without the owner's approval:
 
 1. `ppa.yml` (twice a day) builds the changed packages. A version with the
    same fingerprint as in the staging PPA (a new Ubuntu revision) is uploaded to
-   `ppa:c4pp4/g-unity7-staging` right away. Any other version waits for review
-   in the approval issue: `/upload` or `/reject`. With the repository variable
+   `ppa:c4pp4/g-unity7-staging` right away, and so is the first version of a
+   series with the fingerprint that another series has in staging (a new Ubuntu
+   release). Any other version waits for review in the approval issue, which
+   compares the first version of a series with the other series: `/upload` or
+   `/reject`. An orig tarball that staging has in any series is not uploaded
+   again. With the repository variable
    `STAGING_FROZEN` (any value, such as the reason), every version waits for
    review, for example while staging is tested before a promotion. Then
    `ppa.yml` checks that `g-unity7-desktop` installs from staging as intended.
