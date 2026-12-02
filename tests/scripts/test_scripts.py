@@ -362,6 +362,7 @@ class CheckDrift(unittest.TestCase):
         with mock.patch.object(approve, "overlay_head", return_value="h" * 40), \
                 mock.patch.object(approve, "overlay_changes",
                                   return_value=(list(files), renames or {}, "https://example.org/c")), \
+                mock.patch.object(approve, "last_change", side_effect=lambda base, head, paths: " ".join(paths)), \
                 mock.patch.object(approve, "overlay_new_dirs", return_value=list(new_dirs)), \
                 mock.patch.object(approve, "check_behind"), \
                 mock.patch.object(lp, "ubuntu_version", side_effect=lambda source, series: versions.get(source, (None, None))):
@@ -376,6 +377,8 @@ class CheckDrift(unittest.TestCase):
         self.assertEqual(sorted(s["drift"]), ["archive:nemo-engrampa", "archive:unity-scope-audacious",
                                               "eclass", "unity"])
         self.assertIn("1 file since `611f038`", s["drift"]["unity"]["text"])
+        self.assertEqual(s["drift"]["unity"]["last_change"], "unity-base/unity/unity-7.7.1-r261008.ebuild")
+        self.assertNotIn("last_change", s["drift"]["archive:nemo-engrampa"])
         self.assertEqual(s["ported"]["ubuntu-unity-meta"], "0.30")
 
     def test_overlay_changes_only_in_the_issue_of_the_overlay_series(self):
@@ -440,6 +443,8 @@ class CheckDrift(unittest.TestCase):
         self.run_check(s, {"ubuntu-unity-meta": ("0.30", "Release")}, new_dirs=["unity-indicators/indicator-new"],
                        files=files)
         self.assertIn("overlay:other", s["drift"])
+        self.assertEqual(s["drift"]["overlay:other"]["last_change"],
+                         "ehooks/media-gfx/shotwell/files/global-menu.patch ehooks/gui-libs/libadwaita:1/a.ehooks")
         self.assertIn("of packages that no port follows: [`ehooks/gui-libs/libadwaita:1`]"
                       f"(https://example.org/c#diff-{sha256('ehooks/gui-libs/libadwaita:1/a.ehooks')}), "
                       "[`ehooks/media-gfx/shotwell`]"
@@ -469,6 +474,7 @@ class CheckDrift(unittest.TestCase):
         self.assertNotIn("b.patch", s["drift"]["unity"]["text"])
         self.assertIn("`unity-indicators/indicator-new`", s["drift"]["overlay:new"]["text"])
         self.assertNotIn("unity-base/unity`", s["drift"]["overlay:new"]["text"])
+        self.assertEqual(s["drift"]["overlay:new"]["last_change"], "unity-indicators/indicator-new")
 
     def test_links_to_the_diffs(self):
         """A renamed file, such as the ebuild of a revision bump, is one change
@@ -540,8 +546,16 @@ class OverlayChanges(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "head")
         head = self.git("rev-parse", "HEAD")
+        self.write("README.md", "r\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "other")
+        other = self.git("rev-parse", "HEAD")
         with mock.patch.dict(os.environ, OVERLAY_DIR=self.tmp):
             files, renames, url = approve.overlay_changes(base, head)
+            ## The last change of an item, not the last overlay commit
+            self.assertEqual(approve.last_change(base, other, [old, new]), head)
+            self.assertEqual(approve.last_change(base, other, ["ehooks/gui-libs/libadwaita:1"]), head)
+            self.assertEqual(approve.last_change(base, other, ["README.md"]), other)
         self.assertEqual(files, ["ehooks/gui-libs/libadwaita:1/01.ehooks", "unity-base/unity/files/a.patch",
                                  old, new])
         self.assertEqual(renames, {old: (old, new), new: (old, new)})
@@ -1362,6 +1376,27 @@ class Notices(unittest.TestCase):
         with mock.patch.object(approve, "comment") as comment:
             approve.notify_new({"number": 1}, s)
         comment.assert_not_called()
+
+    def test_an_overlay_item_comes_again_with_a_new_change_of_its_files(self):
+        """A new overlay commit that does not change the files of an item does
+        not announce it again, a commit that changes them does."""
+        s = state(drift={"unity": {"value": "h1", "text": "t", "last_change": "c1"},
+                         "ubuntu-unity-meta": {"value": "0.31", "text": "t"}},
+                  checks_seen=True)
+        with mock.patch.object(approve, "comment") as comment:
+            approve.notify_new({"number": 1}, s)
+        self.assertIn("`unity`", comment.call_args[0][1])
+        self.assertIn("`ubuntu-unity-meta`", comment.call_args[0][1])
+        s["drift"]["unity"]["value"] = "h2"
+        with mock.patch.object(approve, "comment") as comment:
+            approve.notify_new({"number": 1}, s)
+        comment.assert_not_called()
+        s["drift"]["unity"].update(value="h3", last_change="c3")
+        with mock.patch.object(approve, "comment") as comment:
+            approve.notify_new({"number": 1}, s)
+        comment.assert_called_once()
+        self.assertIn("`unity`", comment.call_args[0][1])
+        self.assertNotIn("`ubuntu-unity-meta`", comment.call_args[0][1])
 
 
 class Refresh(unittest.TestCase):

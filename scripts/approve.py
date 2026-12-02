@@ -517,6 +517,13 @@ def file_links(files, renames, url, limit=5):
     return len(entries), ", ".join(links) + (", …" if len(entries) > limit else "")
 
 
+def last_change(base, head, paths):
+    """Return the last overlay commit from base to head that changed one of the
+    files or directories in paths."""
+    return overlay_git("--literal-pathspecs", "log", "-1", "--format=%H", f"{base}..{head}", "--",
+                       *paths).strip()
+
+
 def overlay_new_dirs(base, head):
     """Return the package directories that the overlay added from commit base
     to head: category/package with an ebuild, or the ehooks directory of a
@@ -550,7 +557,9 @@ def overlay_drift(ported, pkgs):
     """Return the overlay changes that may need a change of the ports: the
     changes of the ebuilds, ehooks and eclasses that they follow since they
     were last checked, the new packages of the overlay that no port follows,
-    and the changes of the others."""
+    and the changes of the others. Each item has the overlay commit that /ported
+    records (value) and the last commit that changed its files (last_change),
+    which notify_new announces."""
     head = overlay_head()
     drift = {}
     followed = {name: follow_patterns(pkg) for name, pkg in pkgs.items()}
@@ -569,7 +578,8 @@ def overlay_drift(ported, pkgs):
                 continue
             number, links = file_links(changed, renames, url)
             count = f"{number} file" + ("s" if number > 1 else "")
-            drift[name] = {"value": head, "text": f"{count} since `{base[:7]}`: {links}"}
+            drift[name] = {"value": head, "text": f"{count} since `{base[:7]}`: {links}",
+                           "last_change": last_change(base, head, changed)}
 
     base = ported.get("overlay:new", PORTED_BASE)
     if base != head:
@@ -578,7 +588,8 @@ def overlay_drift(ported, pkgs):
         if new:
             shown = ", ".join(f"`{d}`" for d in new[:10]) + (", …" if len(new) > 10 else "")
             drift["overlay:new"] = {"value": head,
-                                    "text": f"packages added since `{base[:7]}` that no port follows: {shown}"}
+                                    "text": f"packages added since `{base[:7]}` that no port follows: {shown}",
+                                    "last_change": last_change(base, head, new)}
 
     ## Changes of the overlay packages that no port follows, such as the ehooks
     ##  of Shotwell and libadwaita, which have no port: one item to check, like
@@ -600,7 +611,9 @@ def overlay_drift(ported, pkgs):
                 links.append(diff_link(f"`{d}`", url, first))
             drift["overlay:other"] = {"value": head,
                                       "text": f"changes since `{base[:7]}` of packages that no port follows: "
-                                              + ", ".join(links) + (", …" if len(dirs) > 10 else "")}
+                                              + ", ".join(links) + (", …" if len(dirs) > 10 else ""),
+                                      "last_change": last_change(base, head,
+                                                                 [f for f in files if overlay_pkg_dir(f) in dirs])}
     return drift
 
 
@@ -971,8 +984,11 @@ def notices(state):
         if seconds_since(item["since"]) >= MOZILLA_GRACE:
             checks[f"mozilla:{name}"] = (item["release"], f"- `{name}`: Mozilla released `{item['release']}`, "
                                                           "Debian has not packaged it.")
+    ## An overlay item comes again with a new change of its files, not with each
+    ##  overlay commit
     for name, item in state["drift"].items():
-        checks[f"drift:{name}"] = (item["value"], f"- `{name}`: an overlay or archive change to check.")
+        checks[f"drift:{name}"] = (item.get("last_change", item["value"]),
+                                   f"- `{name}`: an overlay or archive change to check.")
     return versions, checks
 
 

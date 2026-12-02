@@ -366,9 +366,10 @@ takes this place, such as when the overlay moves on to the next Ubuntu release
 and the former series gets an `OVERLAY_REF`, its issue takes over the overlay
 commits that `/ported` recorded. The issue of a new series starts from the
 seeds of Ubuntu Unity that `g-unity7-desktop` was last compared with
-(`SEEDS_CHECKED` in `approve.py`). A comment announces each new item. The
-checks for overlay and archive changes and for packages behind run once a day,
-or at once with `gh workflow run review.yml -f check=true`.
+(`SEEDS_CHECKED` in `approve.py`). A comment announces each new item, and an
+overlay item again only when a commit changes its files. The checks for overlay
+and archive changes and for packages behind run once a day, or at once with
+`gh workflow run review.yml -f check=true`.
 
 The issue keeps its state, such as the versions for review and the checked
 items, in a comment at the top of its body: JSON compressed with gzip, in base64
