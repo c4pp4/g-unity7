@@ -1438,8 +1438,9 @@ def do_promote(state, names, force, pkgs, dry_run=False, before=None):
     for name, r in current.items():
         if r["group"]:
             groups.setdefault(r["group"], []).append(name)
-    selected = []
-    for name in names or sorted(table):
+    selected, unexplained = [], set()
+    listed = names or sorted(table)
+    for name in listed:
         r = current.get(name)
         if not r:
             messages.append(f"- `{name}`: not waiting for promotion.")
@@ -1447,6 +1448,10 @@ def do_promote(state, names, force, pkgs, dry_run=False, before=None):
         if name in problems:
             messages.append(f"- `{name}`: {problems[name]}.")
             continue
+        ## A member with a problem that the command does not go through, such as
+        ##  one that is new in staging since the last update of the issue, gets
+        ##  its own line below, also with --force, which leaves it out
+        unexplained.update(n for n in groups.get(r["group"], []) if n in problems and n not in listed)
         incomplete = [n for n in sorted(groups.get(r["group"], []))
                       if n in problems or (names and n not in names)]
         incomplete += [f"{n} (waiting for review)" for n in waiting.get(r["group"], [])]
@@ -1457,6 +1462,7 @@ def do_promote(state, names, force, pkgs, dry_run=False, before=None):
                             f"({', '.join(incomplete)}). Use `--force` to promote it anyway.")
             continue
         selected.append(name)
+    messages += [f"- `{name}`: {problems[name]}." for name in sorted(unexplained)]
     for name in list(selected):
         needed = [n for n in GROUP_NEEDS.get(current[name]["group"], ())
                   if n in current and not current[n]["main"] and n not in selected]

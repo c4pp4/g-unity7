@@ -1047,6 +1047,19 @@ class Promote(unittest.TestCase):
         self.assertEqual(copied, ["hud"])
         self.assertIn("group `desktop` is incomplete (g-unity7-settings)", messages[0])
         self.assertTrue(any("`firefox`: needs `g-unity7-apt-pin`" in m for m in messages))
+        ## The reply says why, once, although the table does not show the member
+        self.assertEqual([m for m in messages if m.startswith("- `g-unity7-settings`")],
+                         ["- `g-unity7-settings`: new in staging since the last update of the issue. "
+                          "Check it and give the command again."])
+
+    def test_force_leaves_out_a_member_new_in_staging_and_says_so(self):
+        current = self.rows()
+        current["g-unity7-settings"] = self.row("g-unity7-settings", "desktop")
+        messages, copied = self.promote(self.rows(), current, force=True)
+        self.assertNotIn("g-unity7-settings", copied)
+        self.assertIn("unity", copied)
+        self.assertIn("- `g-unity7-settings`: new in staging since the last update of the issue. "
+                      "Check it and give the command again.", messages)
 
     def test_changed_staging_version(self):
         table = self.rows()
