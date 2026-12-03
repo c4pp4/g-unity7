@@ -339,7 +339,9 @@ Nothing reaches users without the owner's approval:
    while a member waits for review, failed its last build, or is in neither
    PPA; `--force` promotes it anyway. `/retry` retries failed builds.
    `/upload` and `/promote` take only the versions that the issue showed before
-   the command, and `/upload <package>=<version>` only that version. After the
+   the command (for a command given with
+   `gh workflow run review.yml -f command=<command>`, before its run was
+   created), and `/upload <package>=<version>` only that version. After the
    uploads of `ppa.yml` or `/upload`, the issue is updated when staging lists
    the new versions, at most 5 minutes later. Launchpad lists an upload only
    after it has processed it, so a version that it lists later appears with the

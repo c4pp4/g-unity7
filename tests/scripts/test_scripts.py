@@ -360,6 +360,24 @@ class Commands(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True):
             self.assertIsNone(approve.command_time())
 
+    def test_command_time_from_workflow_dispatch(self):
+        """A command from workflow_dispatch counts from the creation of its run,
+        and a GitHub error stops it."""
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump({"inputs": {"command": "/upload", "series": "", "check": False}}, f)
+        env = {"GITHUB_EVENT_PATH": f.name, "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_RUN_ID": "5"}
+        try:
+            with mock.patch.dict(os.environ, env), \
+                    mock.patch.object(approve, "github", return_value={"created_at": "2026-12-03T07:30:20Z"}) as gh:
+                self.assertEqual(approve.command_time(), "2026-12-03T07:30:20Z")
+            self.assertEqual(gh.call_args.args, ("GET", "/repos/c4pp4/g-unity7/actions/runs/5"))
+            with mock.patch.dict(os.environ, env), \
+                    mock.patch.object(approve, "github", side_effect=urllib.error.URLError("down")):
+                with self.assertRaises(urllib.error.URLError):
+                    approve.command_time()
+        finally:
+            os.unlink(f.name)
+
     def test_ported(self):
         s = state(drift={"unity": {"value": "c" * 40, "text": "x"},
                          "ubuntu-unity-meta": {"value": "0.31", "text": "y"}})
@@ -952,6 +970,11 @@ class RunCommand(unittest.TestCase):
             self.assertIn("Unknown command", reply)
         self.assertIsNone(self.run_text("Thanks, looks good.")[0])
 
+    def test_a_command_without_its_time_does_not_run(self):
+        reply, calls = self.run_text("/upload", command_time=mock.MagicMock(side_effect=OSError("down")))
+        self.assertEqual(calls, [])
+        self.assertIn("The command failed: `OSError: down`", reply)
+
     def test_a_failure_is_in_the_reply(self):
         reply, _ = self.run_text("/reject unity", do_reject=mock.MagicMock(side_effect=ValueError("broken")),
                                  refresh=mock.MagicMock(side_effect=OSError("down")))
@@ -989,6 +1012,13 @@ class WorkflowContract(unittest.TestCase):
         upload = self.job("ppa-series.yml", "upload")
         self.assertIn('prefix=source-"$SERIES"-', upload)
         self.assertIn('add-review --run-id "$GITHUB_RUN_ID" --artifact-prefix "$prefix"', upload)
+
+    def test_the_commands_with_a_time_can_read_their_run(self):
+        """command_time reads the run of a command from workflow_dispatch, and
+        /upload also the artifacts of the builds."""
+        for job_id in ("command", "command-launchpad-api"):
+            self.assertRegex(self.job("review.yml", job_id),
+                             r"\n    permissions:\n(?:      \S.*\n)*      actions: read\n", job_id)
 
 
 class Promote(unittest.TestCase):

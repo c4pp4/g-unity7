@@ -1214,7 +1214,11 @@ def download_artifact(run_id, name, target):
 
 
 def command_time():
-    """Return the time of the comment with the command, or None."""
+    """Return the time of the command: of its comment, or of the creation of the
+    run for a command from workflow_dispatch, not when the job started after
+    the others of the queue. None outside GitHub Actions. A GitHub error stops
+    the command, which would otherwise take versions that the owner did not
+    see."""
     path = os.environ.get("GITHUB_EVENT_PATH")
     if not path:
         return None
@@ -1223,7 +1227,11 @@ def command_time():
             event = json.load(f)
     except (OSError, ValueError):
         return None
-    return (event.get("comment") or {}).get("created_at")
+    if event.get("comment"):
+        return event["comment"].get("created_at")
+    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch" and os.environ.get("GITHUB_RUN_ID"):
+        return github("GET", f"/repos/{repo()}/actions/runs/{os.environ['GITHUB_RUN_ID']}")["created_at"]
+    return None
 
 
 def rebuild_hint(name, force=True):
@@ -1259,10 +1267,10 @@ def wait_for_staging(uploaded):
 
 def do_upload(issue, state, names, pkgs, before=None):
     """Upload the given versions, or without names those that were added for
-    review before the command (before), which the owner could see. A name with
-    =<version> uploads only that version, also when the command has no time,
-    such as from workflow_dispatch. Then wait until staging lists the uploaded
-    versions (wait_for_staging)."""
+    review before the command (before, see command_time), which the owner could
+    see. A name with =<version> uploads only that version, also when the
+    command has no time (outside GitHub Actions). Then wait until staging
+    lists the uploaded versions (wait_for_staging)."""
     messages = []
     uploaded, lines = {}, {}
     started = time.monotonic()
