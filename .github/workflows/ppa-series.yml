@@ -185,6 +185,7 @@ jobs:
           review=()
           uploaded=()
           failed=
+          pause=
           for dir in artifacts/"$prefix"*; do
             [ -d "$dir" ] || continue
             pkg=${dir#artifacts/"$prefix"}
@@ -203,13 +204,15 @@ jobs:
             if [ -n "$needs_review" ] || [ -n "$STAGING_FROZEN" ]; then
               review+=( build/"$SERIES"/"$pkg" )
             else
+              # Launchpad refuses uploads that follow each other closely. After
+              #  the last one, add-review waits until staging lists them.
+              [ -z "$pause" ] || sleep 60
+              pause=1
               if scripts/upload.sh --series "$SERIES" "$pkg"; then
                 uploaded+=( --uploaded build/"$SERIES"/"$pkg" )
               else
                 failed=1
               fi
-              # Launchpad refuses uploads that follow each other closely
-              sleep 60
             fi
           done
           # Also shows the planned packages whose build failed, and those that
