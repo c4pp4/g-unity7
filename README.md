@@ -433,6 +433,11 @@ Wine. `tests/staging/check.sh` checks it once the PPA has these builds.
 
 - The `approve` label. Each series in `config.sh` has its own approval issue
   with this label and the label `series:<series>`, which `approve.py` creates.
+  It locks the new issue, so that only collaborators and the bot can comment,
+  and pins it above the issue list. If either fails, the run shows a warning,
+  and `gh issue lock` or `gh issue pin` does it by hand. The daily check closes
+  and unpins the issue of a series that `config.sh` no longer uploads: nothing
+  updates it any more, and a repository can pin only three issues.
 - The `launchpad` environment for the uploads (`ppa.yml` and `/upload`), with
   deployment branches limited to `master`:
   - secrets `GPG_PRIVATE_KEY` (only the signing subkey:

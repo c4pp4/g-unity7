@@ -3,7 +3,10 @@
 before the upload to the staging PPA, versions waiting for promotion to the
 main PPA, builds that are behind Ubuntu and Debian, overlay and archive changes
 for the ports, and the commands given in its comments. Each series in
-config.sh has its own issue, with the labels approve and series:<series>.
+config.sh has its own issue, with the labels approve and series:<series>. A new
+issue is locked, so that only the collaborators and the bot can comment on it,
+and pinned above the issue list. The daily check closes and unpins the issue of
+a series that config.sh no longer uploads.
 
 Commands (in comments by the repository owner):
   /upload [<package>[=<version>]...]
@@ -91,6 +94,10 @@ LP_ERRORS = (urllib.error.URLError, http.client.HTTPException, TimeoutError, Con
 ##  these pauses (in seconds). A 4xx error is final. A POST, which could add a
 ##  second comment, is tried again only after a 502, 503 or 504.
 GITHUB_PAUSES = (10, 30, 60)
+## The errors of a GitHub request after its last try, and of a GraphQL answer
+##  with errors (see graphql)
+GITHUB_ERRORS = (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError,
+                 ValueError)
 STATE_ICONS = {"ok": "✅", "building": "⏳", "failed": "❌", "missing": "❔"}
 ## The groups in the order of /promote. GROUP_NEEDS names the packages that the
 ##  members of a group need: Firefox and Thunderbird need g-unity7-apt-pin of
@@ -959,6 +966,7 @@ def save(issue, state, pkgs=None):
         ensure_label(label)
         issue = github("POST", f"/repos/{repo()}/issues",
                        {"title": title, "body": body, "labels": [LABEL, label]})
+        protect(issue)
         return issue
     update = {"title": title, "body": body, "state": "open" if waiting else "closed"}
     ## The issue from the time with one series gets the series label
@@ -966,6 +974,77 @@ def save(issue, state, pkgs=None):
         ensure_label(label)
         update["labels"] = sorted(label_names(issue) | {LABEL, label})
     return github("PATCH", f"/repos/{repo()}/issues/{issue['number']}", update)
+
+
+def graphql(query, **variables):
+    """Return the data of a GraphQL query of GitHub. The errors in its answer
+    raise ValueError."""
+    answer = github("POST", "https://api.github.com/graphql", {"query": query, "variables": variables}) or {}
+    if answer.get("errors"):
+        raise ValueError("; ".join(e.get("message") or str(e) for e in answer["errors"]))
+    return answer.get("data") or {}
+
+
+def protect(issue):
+    """Lock a new approval issue, so that only the collaborators and the bot can
+    comment on it (the bot can also edit a locked issue), and pin it above the
+    issue list. The workflow token can do both. A failure only gives a warning:
+    the issue works without them, and the owner can do it by hand."""
+    number = issue["number"]
+    try:
+        github("PUT", f"/repos/{repo()}/issues/{number}/lock")
+    except GITHUB_ERRORS as error:
+        print(f"::warning::Locking issue #{number} failed ({error}). Lock it by hand: gh issue lock {number}")
+    try:
+        graphql("mutation($id: ID!) { pinIssue(input: {issueId: $id}) { issue { number } } }",
+                id=issue.get("node_id"))
+    except GITHUB_ERRORS as error:
+        print(f"::warning::Pinning issue #{number} failed ({error}). A repository can pin three issues; "
+              f"unpin another one and pin this one by hand: gh issue pin {number}")
+
+
+def dropped_series(labels):
+    """Return the series in the labels of an approval issue that config.sh no
+    longer uploads. Another issue, an issue without a series label (that of the
+    first series from the time with one series) and the issue of an uploaded
+    series give an empty set."""
+    prefix = SERIES_LABEL.format("")
+    series = {n[len(prefix):] for n in labels if n.startswith(prefix)}
+    if LABEL not in labels or series & set(CONFIG["all_series"]):
+        return set()
+    return series
+
+
+def retire_dropped():
+    """Close and unpin the approval issues of the series that config.sh no
+    longer uploads, such as a series after the end of its support: nothing
+    updates them any more, and a repository can pin only three issues. Other
+    issues stay as they are. A failure only gives a warning; the next daily
+    check tries again."""
+    try:
+        for issue in github("GET", f"/repos/{repo()}/issues?labels={LABEL}&state=open&per_page=100"):
+            series = dropped_series(label_names(issue))
+            if series and "pull_request" not in issue:
+                github("PATCH", f"/repos/{repo()}/issues/{issue['number']}", {"state": "closed"})
+                print(f"Closed issue #{issue['number']} of {', '.join(sorted(series))}, which config.sh "
+                      "no longer uploads.")
+    except (*GITHUB_ERRORS, KeyError, TypeError) as error:
+        print(f"::warning::Closing the issues of the dropped series failed ({error}).")
+    owner, name = repo().split("/")
+    try:
+        data = graphql("query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) "
+                       "{ pinnedIssues(first: 3) { nodes { issue { id number labels(first: 20) "
+                       "{ nodes { name } } } } } } }", owner=owner, name=name)
+        for node in data["repository"]["pinnedIssues"]["nodes"]:
+            issue = node["issue"]
+            series = dropped_series({label["name"] for label in issue["labels"]["nodes"]})
+            if series:
+                graphql("mutation($id: ID!) { unpinIssue(input: {issueId: $id}) { issue { number } } }",
+                        id=issue["id"])
+                print(f"Unpinned issue #{issue['number']} of {', '.join(sorted(series))}, which config.sh "
+                      "no longer uploads.")
+    except (*GITHUB_ERRORS, KeyError, TypeError) as error:
+        print(f"::warning::Unpinning the issues of the dropped series failed ({error}).")
 
 
 def notices(state):
@@ -1044,6 +1123,10 @@ def refresh(issue, state, pkgs=None, check=False):
     ## One check failing does not stop the other; both run again at the next
     ##  refresh until both succeed
     if check or drift_due(state):
+        ## The first series also closes and unpins the issues of the dropped
+        ##  series
+        if CONFIG["series"] == CONFIG["all_series"][0]:
+            retire_dropped()
         checked = True
         for check, what in ((check_drift, "overlay and archive changes"),
                             (check_behind, "packages behind Ubuntu, Debian and Mozilla")):

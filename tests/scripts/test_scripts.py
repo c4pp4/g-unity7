@@ -1530,7 +1530,8 @@ class Refresh(unittest.TestCase):
                 mock.patch.object(approve, "check_behind") as behind, \
                 mock.patch.object(approve, "last_commit_time", return_value=None), \
                 mock.patch.object(approve, "save", return_value=None), \
-                mock.patch.object(approve, "notify_new"):
+                mock.patch.object(approve, "notify_new"), \
+                mock.patch.object(approve, "retire_dropped"):
             approve.refresh(None, s, {"unity": {"source": "unity"}})
         behind.assert_called_once()
         self.assertEqual(s["drift_checked"], "")
@@ -1546,9 +1547,10 @@ class Refresh(unittest.TestCase):
                     mock.patch.object(approve, "check_behind") as behind, \
                     mock.patch.object(approve, "last_commit_time", return_value=None), \
                     mock.patch.object(approve, "save", return_value=None), \
-                    mock.patch.object(approve, "notify_new"):
+                    mock.patch.object(approve, "notify_new"), \
+                    mock.patch.object(approve, "retire_dropped") as retire:
                 approve.refresh(None, s, {"unity": {"source": "unity"}}, check=check)
-            self.assertEqual((drift.call_count, behind.call_count), (calls, calls))
+            self.assertEqual((drift.call_count, behind.call_count, retire.call_count), (calls, calls, calls))
         refresh = WorkflowContract.job("review.yml", "refresh")
         self.assertIn("CHECK: ${{ inputs.check && '--check' || '' }}", refresh)
         self.assertIn('scripts/approve.py --series "$SERIES" refresh $CHECK', refresh)
@@ -1556,6 +1558,20 @@ class Refresh(unittest.TestCase):
                 mock.patch.object(approve, "cmd_refresh") as cmd:
             approve.main()
         self.assertTrue(cmd.call_args[0][0].check)
+
+    def test_only_the_first_series_retires_the_dropped_series(self):
+        for series, calls in (("stonking", 1), ("tenacious", 0)):
+            with mock.patch.dict(approve.CONFIG, series=series, all_series=["stonking", "tenacious"]), \
+                    mock.patch.object(approve, "promote_rows", return_value=({}, [])), \
+                    mock.patch.object(lp, "foreign_sources", return_value=[]), \
+                    mock.patch.object(approve, "check_drift"), \
+                    mock.patch.object(approve, "check_behind"), \
+                    mock.patch.object(approve, "last_commit_time", return_value=None), \
+                    mock.patch.object(approve, "save", return_value=None), \
+                    mock.patch.object(approve, "notify_new"), \
+                    mock.patch.object(approve, "retire_dropped") as retire:
+                approve.refresh(None, state(), {"unity": {"source": "unity"}})
+            self.assertEqual(retire.call_count, calls)
 
 
 class MainWatch(unittest.TestCase):
@@ -1658,6 +1674,100 @@ class Series(unittest.TestCase):
             approve.save(self.issue(1, "series:stonking"), state())
             self.assertEqual([c[0] for c in calls], ["PATCH"])
             self.assertNotIn("labels", calls[0][2])
+
+    def save_new(self, lock=None, pin=None):
+        """Save the state of a series without an issue, with a fake GitHub that
+        has the series label and answers the lock with lock and the pin with
+        pin (an exception is raised). Return the issue, the requests and the
+        output."""
+        calls = []
+
+        def github(method, path, data=None, raw=False):
+            calls.append((method, path, data))
+            answer = {"/series%3Atenacious": {"name": "series:tenacious"},
+                      "/issues": {"number": 2, "node_id": "I_2"}, "/lock": lock,
+                      "/graphql": pin or {"data": {"pinIssue": {"issue": {"number": 2}}}}}
+            result = next((v for k, v in answer.items() if path.endswith(k)), None)
+            if isinstance(result, Exception):
+                raise result
+            return result
+        with mock.patch.dict(approve.CONFIG, dict(self.ALL, series="tenacious", version="27.04")), \
+                mock.patch.object(approve, "github", side_effect=github), \
+                mock.patch.object(approve, "repo", return_value="c4pp4/g-unity7"), \
+                mock.patch("sys.stdout", new=io.StringIO()) as out:
+            issue = approve.save(None, state(inactive_days=approve.INACTIVE_DAYS))
+        return issue, calls, out.getvalue()
+
+    def test_a_new_issue_is_locked_and_pinned(self):
+        issue, calls, out = self.save_new()
+        self.assertEqual(issue["number"], 2)
+        self.assertEqual([c[:2] for c in calls], [("GET", "/repos/c4pp4/g-unity7/labels/series%3Atenacious"),
+                                                  ("POST", "/repos/c4pp4/g-unity7/issues"),
+                                                  ("PUT", "/repos/c4pp4/g-unity7/issues/2/lock"),
+                                                  ("POST", "https://api.github.com/graphql")])
+        self.assertIn("pinIssue", calls[3][2]["query"])
+        self.assertEqual(calls[3][2]["variables"], {"id": "I_2"})
+        self.assertNotIn("::warning::", out)
+
+    def test_a_failed_lock_or_pin_only_warns(self):
+        forbidden = urllib.error.HTTPError("lock", 403, "Forbidden", {}, io.BytesIO())
+        self.addCleanup(forbidden.close)
+        for pin, reason in (({"errors": [{"message": "Pinning failed"}]}, "Pinning failed"),
+                            (urllib.error.URLError("down"), "<urlopen error down>")):
+            issue, calls, out = self.save_new(lock=forbidden, pin=pin)
+            self.assertEqual(issue["number"], 2)
+            self.assertEqual(calls[-1][1], "https://api.github.com/graphql")
+            self.assertIn("::warning::Locking issue #2 failed (HTTP Error 403: Forbidden). "
+                          "Lock it by hand: gh issue lock 2", out)
+            self.assertIn(f"::warning::Pinning issue #2 failed ({reason}).", out)
+            self.assertIn("gh issue pin 2", out)
+
+    def test_the_issues_of_dropped_series_are_closed_and_unpinned(self):
+        """Only an approval issue whose series is no longer uploaded is closed
+        and unpinned, not that of an uploaded series, the issue without a
+        series label, a pull request or another issue."""
+        def listed(number, *labels):
+            return {"number": number, "labels": [{"name": n} for n in labels]}
+
+        def pinned(number, *labels):
+            return {"issue": {"id": f"I_{number}", "number": number,
+                              "labels": {"nodes": [{"name": n} for n in labels]}}}
+        open_issues = [listed(1, "approve", "series:stonking"), listed(2, "approve", "series:tenacious"),
+                       listed(3, "approve"), listed(4, "series:stonking"),
+                       dict(listed(5, "approve", "series:stonking"), pull_request={})]
+        answer = {"data": {"repository": {"pinnedIssues": {"nodes": [
+            pinned(1, "approve", "series:stonking"), pinned(2, "approve", "series:tenacious"),
+            pinned(4, "series:stonking"), pinned(6)]}}}}
+        calls = []
+
+        def github(method, path, data=None, raw=False):
+            calls.append((method, path, data))
+            if method != "POST":
+                return open_issues if method == "GET" else {}
+            return answer if "pinnedIssues" in data["query"] else {"data": {"unpinIssue": {}}}
+        with mock.patch.dict(approve.CONFIG, all_series=["tenacious"]), \
+                mock.patch.object(approve, "github", side_effect=github), \
+                mock.patch.object(approve, "repo", return_value="c4pp4/g-unity7"), \
+                mock.patch("sys.stdout", new=io.StringIO()) as out:
+            approve.retire_dropped()
+        self.assertEqual(calls[0][:2], ("GET", "/repos/c4pp4/g-unity7/issues?labels=approve&state=open&per_page=100"))
+        self.assertEqual(calls[1], ("PATCH", "/repos/c4pp4/g-unity7/issues/1", {"state": "closed"}))
+        self.assertEqual(calls[2][2]["variables"], {"owner": "c4pp4", "name": "g-unity7"})
+        self.assertEqual([c[2]["variables"] for c in calls[3:]], [{"id": "I_1"}])
+        self.assertIn("unpinIssue", calls[3][2]["query"])
+        self.assertEqual(out.getvalue(), "Closed issue #1 of stonking, which config.sh no longer uploads.\n"
+                                         "Unpinned issue #1 of stonking, which config.sh no longer uploads.\n")
+
+    def test_a_failed_close_or_unpin_only_warns(self):
+        """A failed close does not stop the unpin, and neither raises."""
+        with mock.patch.object(approve, "github", side_effect=[urllib.error.URLError("down"),
+                                                               {"errors": [{"message": "Bad credentials"}]}]), \
+                mock.patch.object(approve, "repo", return_value="c4pp4/g-unity7"), \
+                mock.patch("sys.stdout", new=io.StringIO()) as out:
+            approve.retire_dropped()
+        self.assertEqual(out.getvalue(),
+                         "::warning::Closing the issues of the dropped series failed (<urlopen error down>).\n"
+                         "::warning::Unpinning the issues of the dropped series failed (Bad credentials).\n")
 
     def test_unknown_series(self):
         with self.assertRaises(SystemExit):
