@@ -72,9 +72,16 @@ UPLOAD_PAUSE = 60
 ##  1 s per MB for the orig tarballs of Firefox and Thunderbird.
 UPLOAD_TIMEOUT = 3 * 60 * 60
 ## GitHub stops a job after 6 hours. No upload starts after this many seconds
-##  of an /upload command, so that the last one can finish and the issue is
-##  saved.
+##  of an /upload command, so that the last one can finish, Launchpad can list
+##  it (STAGING_WAIT) and the issue is saved.
 UPLOAD_BUDGET = 6 * 60 * 60 - UPLOAD_TIMEOUT - 30 * 60
+## Launchpad lists an uploaded version in the PPA only after it has processed
+##  the upload, seconds or minutes later (from 4 to 92 s on 2026-12-03). The
+##  issue is updated after the uploads when staging lists the new versions, so
+##  that the table of promotion shows them: checked every STAGING_POLL seconds,
+##  for at most STAGING_WAIT seconds.
+STAGING_POLL = 15
+STAGING_WAIT = 5 * 60
 ## Launchpad counts as down after this many packages in a row without a state.
 ##  The remaining packages also keep their rows from the last update.
 LP_FAILURES_MAX = 3
@@ -1110,7 +1117,8 @@ def cmd_add_review(args):
     directories). A build that found the staging version up to date (the same
     fingerprint, but another input hash, such as after a comment change in
     package.sh) is only remembered, so that plan.sh does not build it again
-    every day."""
+    every day. The issue is updated when staging lists the uploaded versions
+    (wait_for_staging)."""
     issue = find_issue()
     state = load_state(issue)
     if args.plan:
@@ -1120,13 +1128,16 @@ def cmd_add_review(args):
         for name, error in plan.get("errors", {}).items():
             since = state["plan_errors"].get(name, {}).get("since") or utc_now()
             state["plan_errors"][name] = {"run_id": args.run_id, "since": since, "error": error}
+    uploaded = {}
     for directory in args.uploaded or []:
+        name = os.path.basename(directory.rstrip("/"))
         result = read_result(os.path.join(directory, "result.env"))
-        state["uptodate"][os.path.basename(directory.rstrip("/"))] = {
+        state["uptodate"][name] = {
             "version": result["VERSION"],
             "base": result.get("BASE") or base_of(result["VERSION"]),
             "input": result["INPUT"],
         }
+        uploaded[name] = (result["SOURCE"], result["VERSION"])
     planned = json.loads(args.planned) if args.planned else []
     if planned:
         conclusions = build_conclusions(args.run_id)
@@ -1183,6 +1194,9 @@ def cmd_add_review(args):
             "added": utc_now(),
         }
         state["rejected"].pop(name, None)
+    for name in wait_for_staging(uploaded):
+        print(f"::warning::{name}: staging does not list {uploaded[name][1]} yet. "
+              "A later update of the issue adds it to the table.", file=sys.stderr)
     refresh(issue, state)
 
 
@@ -1220,12 +1234,37 @@ def rebuild_hint(name, force=True):
             + (" -f force=true`" if force else "`"))
 
 
+def wait_for_staging(uploaded):
+    """Wait until the staging listing that the table of promotion reads has the
+    uploaded versions, {name: (source, version)}, for at most STAGING_WAIT
+    seconds. Return the names whose version it does not list yet, all of them
+    if Launchpad does not answer."""
+    missing = dict(uploaded)
+    deadline = time.monotonic() + STAGING_WAIT
+    while missing:
+        try:
+            listed = lp.ppa_sources(CONFIG["staging"], CONFIG["series"])
+        except Exception:  # noqa: BLE001 - the uploads are done, and the issue is updated anyway
+            traceback.print_exc()
+            break
+        missing = {name: (source, version) for name, (source, version) in missing.items()
+                   if newer(version, listed.get(source, {}).get("version", ""))}
+        if not missing or time.monotonic() >= deadline:
+            break
+        print(f"Staging does not list {', '.join(sorted(missing))} yet. Checking again in {STAGING_POLL} s.",
+              file=sys.stderr)
+        time.sleep(STAGING_POLL)
+    return sorted(missing)
+
+
 def do_upload(issue, state, names, pkgs, before=None):
     """Upload the given versions, or without names those that were added for
     review before the command (before), which the owner could see. A name with
     =<version> uploads only that version, also when the command has no time,
-    such as from workflow_dispatch."""
+    such as from workflow_dispatch. Then wait until staging lists the uploaded
+    versions (wait_for_staging)."""
     messages = []
+    uploaded, lines = {}, {}
     started = time.monotonic()
     if not names:
         names = sorted(n for n, r in state["review"].items() if not before or r.get("added", "") <= before)
@@ -1293,13 +1332,18 @@ def do_upload(issue, state, names, pkgs, before=None):
         if proc.returncode:
             messages.append(f"- `{name}`: the upload failed:\n```\n{proc.stderr[-1500:]}\n```")
             continue
+        lines[name] = len(messages)
         messages.append(f"- `{name}` `{r['version']}` uploaded to `ppa:{CONFIG['staging']}`.")
+        uploaded[name] = (r["source"], r["version"])
         del state["review"][name]
         ## plan.sh then needs no changelog to know the input of this version
         state["uptodate"][name] = {"version": r["version"], "base": r["base"], "input": r["input"]}
         ## Launchpad refuses uploads that follow each other closely.
         if index < len(names) - 1:
             time.sleep(UPLOAD_PAUSE)
+    for name in wait_for_staging(uploaded):
+        messages[lines[name]] += (" Staging does not list it yet, so a later update of the issue adds it to "
+                                  "the table. Launchpad emails the result of the upload.")
     return messages
 
 

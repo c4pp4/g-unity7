@@ -283,12 +283,42 @@ class Commands(unittest.TestCase):
         with mock.patch.dict(approve.CONFIG, series="tenacious"), \
                 mock.patch.object(lp, "ppa_latest", return_value={"version": "1-1+gu7.1~26.10"}), \
                 mock.patch.object(approve, "download_artifact", side_effect=download), \
-                mock.patch.object(approve.subprocess, "run", side_effect=run):
+                mock.patch.object(approve.subprocess, "run", side_effect=run), \
+                mock.patch.object(approve, "wait_for_staging", return_value=[]):
             messages = approve.do_upload(None, s, ["unity"], {"unity": {"input": "x"}})
         self.assertIn("uploaded to `ppa:", messages[0])
         self.assertEqual(uploads[0][0], ["--series", "tenacious", "unity"])
         self.assertEqual(targets[0], os.path.join(uploads[0][1], "tenacious", "unity"))
         self.assertEqual(s["uptodate"]["unity"], {"version": "1-1+gu7.2~26.10", "base": "1-1", "input": "x"})
+
+    def test_upload_notes_a_version_that_staging_does_not_list_yet(self):
+        s = state(review={name: {"source": name, "version": "1-1+gu7.2~26.10", "base": "1-1", "fingerprint": "f",
+                                 "input": "x", "run_id": "5", "artifact": "source-" + name}
+                          for name in ("hud", "unity")})
+
+        def download(run_id, name, target):
+            os.makedirs(target)
+            with open(os.path.join(target, "result.env"), "w") as f:
+                f.write("STATUS=built\nVERSION=1-1+gu7.2~26.10\nFINGERPRINT=f\nINPUT=x\n")
+            return True
+        real_run = subprocess.run
+
+        def run(cmd, *args, **kwargs):
+            if cmd[0].endswith("/upload.sh"):
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+            return real_run(cmd, *args, **kwargs)
+        with mock.patch.object(lp, "ppa_latest", return_value={"version": "1-1+gu7.1~26.10"}), \
+                mock.patch.object(approve, "download_artifact", side_effect=download), \
+                mock.patch.object(approve.subprocess, "run", side_effect=run), \
+                mock.patch.object(approve.time, "sleep") as sleep, \
+                mock.patch.object(approve, "wait_for_staging", return_value=["unity"]) as wait:
+            messages = approve.do_upload(None, s, ["hud", "unity"], {"hud": {"input": "x"}, "unity": {"input": "x"}})
+        ## The pause only between the uploads, then the wait for both
+        sleep.assert_called_once_with(approve.UPLOAD_PAUSE)
+        wait.assert_called_once_with({"hud": ("hud", "1-1+gu7.2~26.10"), "unity": ("unity", "1-1+gu7.2~26.10")})
+        self.assertNotIn("Staging does not list", messages[0])
+        self.assertIn("`unity` `1-1+gu7.2~26.10` uploaded to `ppa:", messages[1])
+        self.assertIn("Staging does not list it yet, so a later update of the issue adds it", messages[1])
 
     def test_upload_sh_reads_the_build_of_its_series(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -340,6 +370,48 @@ class Commands(unittest.TestCase):
         approve.do_ported(s, ["all"])
         self.assertEqual(s["drift"], {})
         self.assertEqual(s["ported"]["ubuntu-unity-meta"], "0.31")
+
+
+class WaitForStaging(unittest.TestCase):
+    """After the uploads, the issue is updated when staging lists the new
+    versions: Launchpad lists an upload only after it has processed it."""
+
+    def wait(self, uploaded, listings):
+        """Return the names that staging does not list, the number of listings
+        and the pauses, with a clock that only the pauses move."""
+        clock = [1000.0]
+        sleeps = []
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            clock[0] += seconds
+        with mock.patch.object(lp, "ppa_sources", side_effect=listings) as sources, \
+                mock.patch.object(approve.time, "monotonic", side_effect=lambda: clock[0]), \
+                mock.patch.object(approve.time, "sleep", side_effect=sleep), \
+                mock.patch("sys.stderr", new=io.StringIO()):
+            missing = approve.wait_for_staging(uploaded)
+        return missing, sources.call_count, sleeps
+
+    def test_waits_until_staging_lists_the_versions(self):
+        uploaded = {"hud": ("hud", "2-1+gu7.3~26.10"), "unity": ("unity", "1-1+gu7.2~26.10")}
+        ## A higher version counts as listed
+        listings = [{"hud": {"version": "2-1+gu7.4~26.10"}, "unity": {"version": "1-1+gu7.1~26.10"}},
+                    {"hud": {"version": "2-1+gu7.4~26.10"}, "unity": {"version": "1-1+gu7.2~26.10"}}]
+        self.assertEqual(self.wait(uploaded, listings), ([], 2, [approve.STAGING_POLL]))
+
+    def test_gives_up_after_staging_wait(self):
+        polls = approve.STAGING_WAIT // approve.STAGING_POLL + 1
+        missing, count, sleeps = self.wait({"unity": ("unity", "1-1+gu7.2~26.10")},
+                                           [{"unity": {"version": "1-1+gu7.1~26.10"}}] * polls)
+        self.assertEqual((missing, count, sum(sleeps)), (["unity"], polls, approve.STAGING_WAIT))
+
+    def test_a_launchpad_error_ends_the_wait(self):
+        missing, count, sleeps = self.wait({"unity": ("unity", "1-1+gu7.2~26.10"), "hud": ("hud", "2-1+gu7.3~26.10")},
+                                           urllib.error.URLError("down"))
+        self.assertEqual((missing, count, sleeps), (["hud", "unity"], 1, []))
+
+    def test_nothing_uploaded(self):
+        self.assertEqual(self.wait({}, []), ([], 0, []))
 
 
 class CheckDrift(unittest.TestCase):
@@ -1311,13 +1383,20 @@ class AddReviewPlan(unittest.TestCase):
             args = argparse.Namespace(run_id="7", artifact_prefix="source-", dirs=[], planned=None,
                                       plan=json.dumps({"checked": ["hud"], "errors": {"nux": "new", "zim": "e"}}),
                                       uploaded=[directory])
+            calls = []
             with mock.patch.object(approve, "find_issue", return_value=None), \
                     mock.patch.object(approve, "load_state", return_value=s), \
-                    mock.patch.object(approve, "refresh"):
+                    mock.patch.object(approve, "wait_for_staging",
+                                      side_effect=lambda uploaded: calls.append(("wait", uploaded)) or ["eog"]), \
+                    mock.patch.object(approve, "refresh", side_effect=lambda *a: calls.append(("refresh",))), \
+                    mock.patch("sys.stderr", new=io.StringIO()) as stderr:
                 approve.cmd_add_review(args)
         self.assertEqual(sorted(s["plan_errors"]), ["nux", "zim"])
         self.assertEqual(s["plan_errors"]["nux"], {"run_id": "7", "since": "2026-11-20T00:00:00Z", "error": "new"})
         self.assertEqual(s["uptodate"]["eog"], {"version": "50.3-1a+gu7.1~26.10", "base": "50.3-1", "input": "i"})
+        ## The issue is updated when staging lists the uploaded version, or after the wait
+        self.assertEqual(calls, [("wait", {"eog": ("eog", "50.3-1a+gu7.1~26.10")}), ("refresh",)])
+        self.assertIn("::warning::eog: staging does not list 50.3-1a+gu7.1~26.10 yet", stderr.getvalue())
 
     def test_a_failed_build_goes_when_the_package_is_up_to_date(self):
         """After the change that broke the build is reverted, plan.sh finds the
