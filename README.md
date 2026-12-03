@@ -20,7 +20,11 @@ changed in the overlay is included in the next package version automatically.
 
 The packages are for amd64.
 
-On Ubuntu 26.10 (Ubuntu Unity or any other flavor):
+G Unity⁷ replaces Ubuntu Unity 26.10, and installing it on Ubuntu Unity is the
+supported way. On a minimal system, apt also installs packages that G Unity⁷
+does not need, such as Nautilus and GNOME Terminal.
+
+On Ubuntu Unity:
 
 ```
 sudo add-apt-repository ppa:c4pp4/g-unity7
