@@ -245,3 +245,26 @@ jobs:
           COMMAND: ${{ github.event.comment.body || inputs.command }}
           SERIES: ${{ steps.setup.outputs.series }}
         run: scripts/approve.py --series "$SERIES" comment "$COMMAND"
+
+  ## GitHub Mobile does not let even collaborators comment on a locked issue,
+  ##  so the owner unlocks the issue to comment from it. Lock it again right
+  ##  away, outside the approve queue, also while a command waits there or for
+  ##  its approval.
+  lock:
+    if: >-
+      github.event_name == 'issue_comment' &&
+      contains(github.event.issue.labels.*.name, 'approve') &&
+      github.event.comment.author_association == 'OWNER' &&
+      !github.event.issue.locked
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      ## Not when the owner has locked it by hand in the meantime
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER" --jq .locked)" = true ] \
+            || gh api --silent --method PUT "repos/$GITHUB_REPOSITORY/issues/$NUMBER/lock" \
+            || echo "::warning::Locking issue #$NUMBER failed. Lock it by hand: gh issue lock $NUMBER"

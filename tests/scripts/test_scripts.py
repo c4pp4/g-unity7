@@ -1020,6 +1020,18 @@ class WorkflowContract(unittest.TestCase):
             self.assertRegex(self.job("review.yml", job_id),
                              r"\n    permissions:\n(?:      \S.*\n)*      actions: read\n", job_id)
 
+    def test_a_comment_of_the_owner_locks_the_issue_again(self):
+        """The owner unlocks the issue to comment from GitHub Mobile. The lock
+        job locks it again at once: outside the approve queue, where a command
+        may wait for its approval, and without an environment."""
+        job = self.job("review.yml", "lock")
+        self.assertIn("github.event.comment.author_association == 'OWNER'", job)
+        self.assertIn("!github.event.issue.locked", job)
+        self.assertRegex(job, r"\n    permissions:\n      issues: write\n")
+        self.assertNotIn("concurrency:", job)
+        self.assertNotIn("environment:", job)
+        self.assertIn('--method PUT "repos/$GITHUB_REPOSITORY/issues/$NUMBER/lock"', job)
+
 
 class Promote(unittest.TestCase):
     pkgs = {"unity": {"source": "unity", "group": "desktop"},

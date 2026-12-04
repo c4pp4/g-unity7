@@ -438,9 +438,12 @@ Wine. `tests/staging/check.sh` checks it once the PPA has these builds.
   with this label and the label `series:<series>`, which `approve.py` creates.
   It locks the new issue, so that only collaborators and the bot can comment,
   and pins it above the issue list. If either fails, the run shows a warning,
-  and `gh issue lock` or `gh issue pin` does it by hand. The daily check closes
-  and unpins the issue of a series that `config.sh` no longer uploads: nothing
-  updates it any more, and a repository can pin only three issues.
+  and `gh issue lock` or `gh issue pin` does it by hand. GitHub Mobile does not
+  let even collaborators comment on a locked issue, so the owner unlocks it to
+  comment there; the `lock` job of `review.yml` locks it again at once. The
+  daily check closes and unpins the issue of a series that `config.sh` no
+  longer uploads: nothing updates it any more, and a repository can pin only
+  three issues.
 - The `launchpad` environment for the uploads (`ppa.yml` and `/upload`), with
   deployment branches limited to `master`:
   - secrets `GPG_PRIVATE_KEY` (only the signing subkey:
