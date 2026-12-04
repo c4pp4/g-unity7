@@ -2,8 +2,8 @@ OVERLAY_PKG="unity-base/unity"
 UBUNTU_SRC="unity"
 GROUP="desktop"
 
-## The ebuild's default USE flags: -classic-dash -classic-panel +hud -systray
-##  -bfb2013 -bfb2023 +uwidgets, so disable-hud.diff is not needed.
+## The ebuild's default USE flags: -classic-dash -classic-launcher -classic-panel
+##  +hud -systray -bfb2013 -bfb2023 +uwidgets, so disable-hud.diff is not needed.
 ##  lockscreen-spawn-panel-service-without-systemd.patch is only for sessions
 ##  without systemd --user (OpenRC), and so is the ebuild's removal of
 ##  "killall -9 unity-panel-service" in UnityCore/DBusIndicators.cpp.
@@ -44,11 +44,14 @@ debian_edit() {
 	grep -Fqx "cmake_options += -DUNITY_RELEASE=\"${series_version} ${series^}\"" debian/rules || return 1
 	echo "usr/share/unity/unity-version.xml" >> debian/unity.install || return 1
 
-	# Hide the lock screen logo, and the Dash and HUD border #
+	# Hide the lock screen logo, and the Dash and HUD border, with the images #
+	#  that the ebuild installs without USE=classic-dash (its dash_sheen.png #
+	#  would replace Unity's 1x1 one, which the Launcher and the panel draw too) #
 	install -d debian/g-unity7 || return 1
 	install -m 644 "${FILESDIR}"/branding/empty_cof.png debian/g-unity7/lockscreen_cof.png || return 1
-	for f in "${FILESDIR}"/resources/dash_*.png; do
-		install -m 644 "${f}" debian/g-unity7/ || return 1
+	for f in bottom_border_tile bottom_left_corner bottom_left_corner_mask bottom_right_corner left_tile \
+		right_border_tile top_edge top_right_corner top_right_corner_mask top_tile; do
+		install -m 644 "${FILESDIR}/resources/dash_${f}.png" debian/g-unity7/ || return 1
 	done
 	rules_add_target execute_after_dh_install \
 		"install -m 644 debian/g-unity7/*.png debian/libunity-core-6.0-9/usr/share/unity/icons/" || return 1

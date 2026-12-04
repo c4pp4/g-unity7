@@ -205,8 +205,11 @@ src_edit() {
 }
 ```
 
-The functions can use `FILESDIR` (the overlay's `files/` directory) and
-`BRANDING_DIR`, and the functions of `scripts/lib.sh`, such as:
+The functions can use `FILESDIR` (the overlay's `files/` directory),
+`BRANDING_DIR`, `series` and `series_version` (such as `stonking` and `26.10`),
+`ubuntu_version` (the base version, such as `0.76.3-3` of zim, which names its
+panel icon differently before 0.77.0), and the functions of `scripts/lib.sh`,
+such as:
 
 - `rules_add_target` adds a target to `debian/rules` and fails if the target
   is there already, since make would replace its recipe without a word.
