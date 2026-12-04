@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.parse
@@ -247,16 +248,21 @@ def ppa_debian(source, version, ppa, dest, limit=DEBIAN_DOWNLOAD_MAX):
             raise ValueError(f"{name} does not match the SHA256 in the .dsc")
         with open(os.path.join(download, name), "wb") as f:
             f.write(body)
+    ## The data filter refuses absolute paths and links out of dest
     if debian_tar:
-        command = ["tar", "-xf", os.path.join(download, debian_tar[0][0]), "-C", dest, "debian"]
-    else:
-        command = ["dpkg-source", "--no-check", "-x", "--skip-patches", os.path.join(download, dsc_name),
-                   os.path.join(dest, "source")]
+        try:
+            with tarfile.open(os.path.join(download, debian_tar[0][0])) as tar:
+                members = [m for m in tar.getmembers() if m.name == "debian" or m.name.startswith("debian/")]
+                tar.extractall(dest, members=members, filter="data")
+        except tarfile.TarError as error:
+            raise ValueError(f"unpacking failed: {error}") from error
+        return
+    command = ["dpkg-source", "--no-check", "-x", "--skip-patches", os.path.join(download, dsc_name),
+               os.path.join(dest, "source")]
     proc = subprocess.run(command, capture_output=True, text=True)
     if proc.returncode:
         raise ValueError(f"unpacking failed: {proc.stderr.strip()[-300:]}")
-    if not debian_tar:
-        os.rename(os.path.join(dest, "source", "debian"), os.path.join(dest, "debian"))
+    os.rename(os.path.join(dest, "source", "debian"), os.path.join(dest, "debian"))
 
 
 def ppa_binary_sources(ppa):
