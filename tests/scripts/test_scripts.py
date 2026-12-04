@@ -1082,6 +1082,18 @@ class Promote(unittest.TestCase):
         ## One wait for each wave: the ports, the own packages, the metapackage
         self.assertEqual(self.waited, [["unity"], ["g-unity7-apt-pin"], ["g-unity7-meta"], ["firefox"], ["hud"]])
 
+    def test_nothing_waits(self):
+        """Without names and with an empty table, the reply says so, without
+        asking Launchpad. A given name gets its own line."""
+        with mock.patch.object(approve, "promote_rows") as rows:
+            for dry_run in (False, True):
+                self.assertEqual(approve.do_promote(state(promote={}), [], False, self.pkgs, dry_run),
+                                 ["- Nothing waits for promotion."])
+        rows.assert_not_called()
+        messages, copied = self.promote({}, {}, names=["hud"])
+        self.assertEqual(messages, ["- `hud`: not waiting for promotion."])
+        self.assertEqual(copied, [])
+
     def test_member_new_in_staging_stops_its_group_and_the_mozilla_group(self):
         current = self.rows()
         current["g-unity7-settings"] = self.row("g-unity7-settings", "desktop")

@@ -1500,9 +1500,12 @@ def do_promote(state, names, force, pkgs, dry_run=False, before=None):
     incomplete group). A group in GROUP_NEEDS waits for the packages that it
     needs if the main PPA has no version of them. A failed copy stops the rest
     of its group and the packages that need it. With dry_run, nothing is
-    copied. If Launchpad does not answer for a package, nothing is copied."""
+    copied. If Launchpad does not answer for a package, nothing is copied.
+    Without names and with an empty table, the reply says that nothing waits."""
     messages = []
     table = state["promote"]
+    if not names and not table:
+        return ["- Nothing waits for promotion."]
     ## A ✅ row of the table with the same versions in both PPAs is kept
     ##  without queries, as in the update of the issue: a built and published
     ##  version stays so. Querying the build and the changelog of each package
