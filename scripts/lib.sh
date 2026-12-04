@@ -147,6 +147,83 @@ changed_lines() {
 	'
 }
 
+## Print the debian/ changes of a port in the work directory $1 (tree/debian
+##  against the Ubuntu debian.orig), without the changelog, the overlay patches
+##  in debian/patches/g-unity7/ and their lines in the series file, which have
+##  their own patch lines. $2 holds the options of diff: -Nura for the hash,
+##  with binary files as text, and -Nur for the review, which shows a binary
+##  file as one line.
+debian_changes() {
+	(cd "$1" && diff "$2" -x changelog debian.orig tree/debian || true) \
+		| awk '/^diff / { skip = ($NF ~ /\/debian\/patches\/g-unity7\//); series = ($NF ~ /\/debian\/patches\/series$/) }
+			/^Binary files / { skip = ($0 ~ /\/debian\/patches\/g-unity7\//) }
+			!skip && !(series && /^\+g-unity7\//)'
+}
+
+## Print the size of file $1 in bytes, or ? if it cannot be read.
+file_size() {
+	stat -c %s "$1" 2>/dev/null || echo "?"
+}
+
+## Print the debian/ changes of debian_changes -Nur on stdin with each binary
+##  file of the work directory $1 as a line with its size (while the tree and
+##  debian.orig are there).
+debian_binary_lines() {
+	local work=$1 line old new
+	while IFS= read -r line; do
+		if [[ ${line} =~ ^Binary\ files\ debian\.orig/(.+)\ and\ tree/debian/(.+)\ differ$ ]]; then
+			old="${work}/debian.orig/${BASH_REMATCH[1]}"
+			new="${work}/tree/debian/${BASH_REMATCH[2]}"
+			if [[ ! -e ${old} ]]; then
+				line="Binary file debian/${BASH_REMATCH[2]}: added, $(file_size "${new}") bytes"
+			elif [[ ! -e ${new} ]]; then
+				line="Binary file debian/${BASH_REMATCH[1]}: removed, $(file_size "${old}") bytes"
+			else
+				line="Binary file debian/${BASH_REMATCH[2]}: $(file_size "${old}") → $(file_size "${new}") bytes"
+			fi
+		fi
+		printf '%s\n' "${line}"
+	done
+}
+
+## Print the files and symlinks of directory $1, without changelog files, as
+##  paths relative to it in C order.
+debian_files() {
+	(cd "$1" && find . \( -type f -o -type l \) ! -name changelog -printf '%P\n' | LC_ALL=C sort)
+}
+
+## Print the files of debian/ directory $2 that differ from those of directory
+##  $1, without changelog files, as Markdown list items: added, changed or
+##  removed, with the target of a symlink and the size of a binary file.
+debian_since() {
+	local old=$1 new=$2 line path what file note
+	LC_ALL=C comm <(debian_files "${old}") <(debian_files "${new}") | while IFS= read -r line; do
+		case ${line} in
+			$'\t\t'*)
+				path=${line#$'\t\t'}
+				if [[ -L ${old}/${path} || -L ${new}/${path} ]]; then
+					[[ $(readlink "${old}/${path}") != "$(readlink "${new}/${path}")" ]] || continue
+				else
+					! cmp -s "${old}/${path}" "${new}/${path}" || continue
+				fi
+				what=changed file=${new}/${path} ;;
+			$'\t'*) path=${line#$'\t'} what=added file=${new}/${path} ;;
+			*) path=${line} what=removed file=${old}/${path} ;;
+		esac
+		note=
+		if [[ -L ${file} ]]; then
+			note=" (symlink to \`$(readlink "${file}")\`)"
+		elif [[ -s ${file} ]] && ! grep -qI '' "${file}"; then
+			if [[ ${what} == changed && ! -L ${old}/${path} ]]; then
+				note=" (binary, $(file_size "${old}/${path}") → $(file_size "${file}") bytes)"
+			else
+				note=" (binary, $(file_size "${file}") bytes)"
+			fi
+		fi
+		echo "- ${what}: \`debian/${path}\`${note}"
+	done
+}
+
 ## Print the git commit of repository $1, with -dirty if the paths $2... have
 ##  uncommitted changes, also new files. Without paths, it is never dirty.
 git_commit() {

@@ -64,12 +64,13 @@ repo_commit=$(git_commit "${REPO_ROOT}" "${PKG_DIR#"${REPO_ROOT}"/}" scripts con
 [[ -n ${OVERLAY_REF[${series}]:-} ]] && einfo "Series ${series} is built from overlay ${OVERLAY_REF[${series}]}."
 tree="${work}/tree"
 
-## The unpacked trees (tree, check, orig-applied) are only needed while the
-##  package is built; a Mozilla source has three of about 5 GB. They are removed
-##  when the script succeeds and kept for inspection when it fails. The tarballs,
-##  out/ and review/ stay.
+## The unpacked trees (tree, check, orig-applied, and staging with the debian/
+##  of the version in staging) are only needed while the package is built; a
+##  Mozilla source has three of about 5 GB. They are removed when the script
+##  succeeds and kept for inspection when it fails. The tarballs, out/ and
+##  review/ stay.
 remove_trees() {
-	rm -rf "${tree}" "${work}"/check "${work}"/orig-applied
+	rm -rf "${tree}" "${work}"/check "${work}"/orig-applied "${work}"/staging
 }
 
 ## Download source $1 version $2 with apt from the archive $3 (signed with
@@ -350,9 +351,10 @@ fi
 ##  patches and series lines changed by debian_edit count, such as zeitgeist's
 ##  pre_populator.patch or nux's Debian PCRE2 patch.
 debian_diff="${work}/debian.diff"
-(cd "${work}" && diff -Nura -x changelog debian.orig tree/debian || true) \
-	| awk '/^diff / { skip = ($NF ~ /\/debian\/patches\/g-unity7\//); series = ($NF ~ /\/debian\/patches\/series$/) }
-		!skip && !(series && /^\+g-unity7\//)' > "${debian_diff}"
+debian_changes "${work}" -Nura > "${debian_diff}"
+## The same changes for the review, before dpkg-buildpackage adds debian/files,
+##  with a binary file as one line
+debian_changes "${work}" -Nur > "${work}"/debian-review.diff
 if [[ -n ${LOCAL:-} ]]; then
 	## The whole source of an own package.
 	patch_lines+=( "source $(find . -type f ! -path ./debian/changelog -print0 | LC_ALL=C sort -z \
@@ -558,11 +560,14 @@ if [[ ${PATCH_MODE} == quilt ]] && has_patches "${check}"; then
 fi
 einfo "Patches apply without fuzz."
 
-## 11. Review.
+## 11. Review. A version for review is also compared with the one in staging.
+staging_args=()
+[[ -n ${needs_review} ]] && staging_args=( --staging "${staging_version}" --staging-ppa "${PPA_STAGING}" )
 "${REPO_ROOT}"/scripts/make-review.sh \
 	--orig "${orig_dsc}" --new "${dsc}" --checked "${check}" --work "${work}" \
 	--entry "${entry}" --mode "${PATCH_MODE}" --out "${base_dir}"/review \
-	--package "${pkg}" --series "${series}" --overlay-pkg "${OVERLAY_PKG:-}" --overlay-commit "${overlay_commit}" -- "${patch_names[@]}"
+	--package "${pkg}" --series "${series}" --overlay-pkg "${OVERLAY_PKG:-}" --overlay-commit "${overlay_commit}" \
+	"${staging_args[@]}" -- "${patch_names[@]}"
 
 printf '%s\n' "${patch_lines[@]}" > "${base_dir}"/patches.txt
 dirty=

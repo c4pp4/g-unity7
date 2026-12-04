@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 import urllib.error
@@ -87,6 +88,84 @@ class Fetch(unittest.TestCase):
         with mock.patch.object(lp, "fetch", side_effect=[b"{", b'{"a": 1}']), \
                 mock.patch.object(lp.time, "sleep"):
             self.assertEqual(lp.get("https://example.org/a"), {"a": 1})
+
+
+class PpaDebian(unittest.TestCase):
+    """lp.py ppa-debian unpacks the debian/ of a version in a PPA, which the
+    review compares with that of a new build: only the debian tarball, or the
+    whole source up to a size."""
+    PPA = "c4pp4/g-unity7-staging"
+
+    @staticmethod
+    def dsc(*files):
+        lines = "".join(f" {hashlib.sha256(body).hexdigest() if body else '0' * 64} {size} {name}\n"
+                        for name, size, body in files)
+        return f"Format: 3.0 (quilt)\nSource: zim\nChecksums-Sha256:\n{lines}Files:\n d41d8 1 x\n".encode()
+
+    @staticmethod
+    def debian_tar(**members):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:xz") as tar:
+            for name, text in members.items():
+                data = text.encode()
+                info = tarfile.TarInfo(f"debian/{name}")
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        return buf.getvalue()
+
+    def run_debian(self, dsc, bodies, **kwargs):
+        fetched = []
+
+        def fetch(request):
+            name = request.full_url.rsplit("/", 1)[1]
+            fetched.append(name)
+            return dsc if name.endswith(".dsc") else bodies[name]
+        dest = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, dest)
+        with mock.patch.object(lp, "fetch", side_effect=fetch):
+            lp.ppa_debian("zim", "1:0.76.3-3a+gu7.1~26.10", self.PPA, dest, **kwargs)
+        return dest, fetched
+
+    def test_pool_url(self):
+        self.assertEqual(lp.pool_url(self.PPA, "libunity"),
+                         "https://ppa.launchpadcontent.net/c4pp4/g-unity7-staging/ubuntu/pool/main/libu/libunity/")
+        self.assertEqual(lp.pool_url(self.PPA, "zim"),
+                         "https://ppa.launchpadcontent.net/c4pp4/g-unity7-staging/ubuntu/pool/main/z/zim/")
+
+    def test_only_the_debian_tarball(self):
+        """The orig tarball, here of 900 MB, is not downloaded."""
+        tar = self.debian_tar(**{"control": "Source: zim\n", "zim.links": "a b\n"})
+        name = "zim_0.76.3-3a+gu7.1~26.10.debian.tar.xz"
+        dsc = self.dsc(("zim_0.76.3.orig.tar.gz", 900 * 2**20, None), (name, len(tar), tar))
+        dest, fetched = self.run_debian(dsc, {name: tar})
+        self.assertEqual(fetched, ["zim_0.76.3-3a+gu7.1~26.10.dsc", name])
+        with open(os.path.join(dest, "debian", "zim.links")) as f:
+            self.assertEqual(f.read(), "a b\n")
+
+    def test_a_large_source_without_a_debian_tarball(self):
+        dsc = self.dsc(("zim_0.76.3-3a+gu7.1~26.10.tar.xz", 30 * 2**20, None))
+        with self.assertRaisesRegex(ValueError, "the source has 30 MB and no separate debian tarball"):
+            self.run_debian(dsc, {})
+
+    def test_the_whole_source_is_unpacked_by_dpkg_source(self):
+        body = b"native tarball"
+        name = "zim_0.76.3-3a+gu7.1~26.10.tar.xz"
+
+        def dpkg_source(command, **kwargs):
+            self.assertEqual(command[:4], ["dpkg-source", "--no-check", "-x", "--skip-patches"])
+            os.makedirs(os.path.join(command[-1], "debian"))
+            return subprocess.CompletedProcess(command, 0, "", "")
+        with mock.patch.object(lp.subprocess, "run", side_effect=dpkg_source):
+            dest, fetched = self.run_debian(self.dsc((name, len(body), body)), {name: body})
+        self.assertEqual(fetched, ["zim_0.76.3-3a+gu7.1~26.10.dsc", name])
+        self.assertTrue(os.path.isdir(os.path.join(dest, "debian")))
+
+    def test_checksums_and_file_names(self):
+        name = "zim_0.76.3-3a+gu7.1~26.10.debian.tar.xz"
+        with self.assertRaisesRegex(ValueError, "does not match the SHA256"):
+            self.run_debian(self.dsc((name, 3, b"abc")), {name: b"abd"})
+        with self.assertRaisesRegex(ValueError, "unexpected line"):
+            lp.dsc_files(self.dsc(("../evil.debian.tar.xz", 3, b"abc")).decode())
 
 
 class GitHub(unittest.TestCase):
@@ -1817,6 +1896,62 @@ class ChangedLines(unittest.TestCase):
         out = subprocess.run(["bash", "-c", "source scripts/lib.sh; changed_lines"], cwd=ROOT, input=diff,
                              capture_output=True, text=True, check=True).stdout
         self.assertEqual(out.splitlines(), ["--- removed comment", "-old", "+new", "+++ added line", "-- "])
+
+
+class DebianReview(unittest.TestCase):
+    """The debian/ changes in the review: against Ubuntu, with a binary file as
+    one line, and since the version in staging."""
+
+    @staticmethod
+    def write(path, data):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+
+    def bash(self, script, *args, stdin=""):
+        return subprocess.run(["bash", "-c", f'source "$1"/scripts/lib.sh; shift; {script}', "-", ROOT, *args],
+                              input=stdin, capture_output=True, text=True, errors="replace", check=True).stdout
+
+    def test_changes_against_ubuntu(self):
+        """The overlay patches in debian/patches/g-unity7/ and their series lines
+        are left out, a binary file is one line with its size, and -Nura for the
+        hash shows it as text."""
+        with tempfile.TemporaryDirectory() as work:
+            self.write(f"{work}/debian.orig/patches/series", b"ubuntu.patch\n")
+            self.write(f"{work}/debian.orig/g-unity7/old.png", b"\x89PNG\x00old")
+            self.write(f"{work}/tree/debian/patches/series", b"ubuntu.patch\ng-unity7/x.patch\n")
+            self.write(f"{work}/tree/debian/patches/g-unity7/x.patch", b"--- a\n+++ b\n")
+            self.write(f"{work}/tree/debian/g-unity7/old.png", b"\x89PNG\x00newer")
+            self.write(f"{work}/tree/debian/g-unity7/new.png", b"\x89PNG\x00")
+            review = self.bash('debian_changes "$1" -Nur | debian_binary_lines "$1"', work)
+            self.assertIn("Binary file debian/g-unity7/new.png: added, 5 bytes\n", review)
+            self.assertIn("Binary file debian/g-unity7/old.png: 8 → 10 bytes\n", review)
+            self.assertNotIn("x.patch", review)
+            hashed = self.bash('debian_changes "$1" -Nura', work)
+            self.assertNotIn("Binary", hashed)
+            self.assertRegex(hashed, r"\n\+.PNG")
+            self.assertNotIn("x.patch", hashed)
+
+    def test_since_staging(self):
+        """Added, changed and removed files, with the target of a symlink and
+        the size of a binary file; the changelog and unchanged files are left
+        out."""
+        with tempfile.TemporaryDirectory() as tmp:
+            old, new = f"{tmp}/old", f"{tmp}/new"
+            for name, data in (("control", b"a\n"), ("rules", b"x\n"), ("old.txt", b"gone\n"),
+                               ("changelog", b"v1\n"), ("icon.png", b"\x89PNG\x00")):
+                self.write(f"{old}/{name}", data)
+            for name, data in (("control", b"a\n"), ("rules", b"y\n"), ("changelog", b"v2\n"),
+                               ("g-unity7/icons/x.svg", b"<svg/>\n"), ("icon.png", b"\x89PNG\x00\x01\x02")):
+                self.write(f"{new}/{name}", data)
+            os.symlink("rules", f"{old}/link")
+            os.symlink("control", f"{new}/link")
+            self.assertEqual(self.bash('debian_since "$1" "$2"', old, new).splitlines(), [
+                "- added: `debian/g-unity7/icons/x.svg`",
+                "- changed: `debian/icon.png` (binary, 5 → 7 bytes)",
+                "- changed: `debian/link` (symlink to `control`)",
+                "- removed: `debian/old.txt`",
+                "- changed: `debian/rules`"])
 
 
 class RulesAddTarget(unittest.TestCase):

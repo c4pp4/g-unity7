@@ -5,8 +5,10 @@
 import argparse
 import datetime
 import functools
+import hashlib
 import http.client
 import json
+import os
 import re
 import subprocess
 import sys
@@ -192,6 +194,71 @@ def ppa_latest(source, ppa, series):
     return result
 
 
+## The pool of a PPA, from which apt-get source downloads.
+PPA_POOL = "https://ppa.launchpadcontent.net/{owner}/{name}/ubuntu/pool/main/{prefix}/{source}/"
+
+## A source without a separate debian tarball (1.0, native) is downloaded whole
+##  only up to this size to compare its debian/, not yaru-theme with 56 MB.
+DEBIAN_DOWNLOAD_MAX = 20 * 1024 * 1024
+
+
+def pool_url(ppa, source):
+    """Return the pool directory of a source in a PPA (libfoo in libf/)."""
+    owner, name = ppa.split("/")
+    prefix = source[:4] if source.startswith("lib") else source[0]
+    return PPA_POOL.format(owner=owner, name=name, prefix=prefix, source=source)
+
+
+def dsc_files(dsc):
+    """Return the files of a .dsc text as (name, size, SHA256)."""
+    match = re.search(r"^Checksums-Sha256:[ \t]*\n((?:[ \t].*\n?)+)", dsc, re.M)
+    if not match:
+        raise ValueError("the .dsc has no Checksums-Sha256")
+    files = []
+    for line in match.group(1).splitlines():
+        fields = line.split()
+        if len(fields) != 3 or "/" in fields[2] or fields[2].startswith("."):
+            raise ValueError(f"unexpected line in the .dsc: {line.strip()}")
+        files.append((fields[2], int(fields[1]), fields[0]))
+    return files
+
+
+def ppa_debian(source, version, ppa, dest, limit=DEBIAN_DOWNLOAD_MAX):
+    """Unpack the debian/ directory of a source package of a PPA into
+    dest/debian: from its debian tarball (3.0 (quilt)), or from the whole
+    source (1.0, native) if it has at most limit bytes. Each file is checked
+    against the SHA256 in the .dsc. ValueError says why it cannot be done."""
+    url = pool_url(ppa, source)
+    dsc_name = f"{source}_{version.split(':', 1)[-1]}.dsc"
+    dsc = fetch(urllib.request.Request(url + dsc_name)).decode("utf-8", "replace")
+    files = dsc_files(dsc)
+    debian_tar = [f for f in files if ".debian.tar." in f[0]]
+    needed = debian_tar or files
+    size = sum(f[1] for f in needed)
+    if size > limit:
+        raise ValueError(f"the source has {size / 2**20:.0f} MB and no separate debian tarball")
+    download = os.path.join(dest, "download")
+    os.makedirs(download, exist_ok=True)
+    with open(os.path.join(download, dsc_name), "w", encoding="utf-8") as f:
+        f.write(dsc)
+    for name, _, sha256 in needed:
+        body = fetch(urllib.request.Request(url + name))
+        if hashlib.sha256(body).hexdigest() != sha256:
+            raise ValueError(f"{name} does not match the SHA256 in the .dsc")
+        with open(os.path.join(download, name), "wb") as f:
+            f.write(body)
+    if debian_tar:
+        command = ["tar", "-xf", os.path.join(download, debian_tar[0][0]), "-C", dest, "debian"]
+    else:
+        command = ["dpkg-source", "--no-check", "-x", "--skip-patches", os.path.join(download, dsc_name),
+                   os.path.join(dest, "source")]
+    proc = subprocess.run(command, capture_output=True, text=True)
+    if proc.returncode:
+        raise ValueError(f"unpacking failed: {proc.stderr.strip()[-300:]}")
+    if not debian_tar:
+        os.rename(os.path.join(dest, "source", "debian"), os.path.join(dest, "debian"))
+
+
 def ppa_binary_sources(ppa):
     """Return {binary: source} of the binary packages that a PPA has published,
     in any series."""
@@ -320,6 +387,13 @@ def cmd_ppa_max_n(args):
     print(ppa_max_n(args.source, args.ppa, args.base, args.tag, args.series_version))
 
 
+def cmd_ppa_debian(args):
+    try:
+        ppa_debian(args.source, args.version, args.ppa, args.dest)
+    except (ValueError, OSError, http.client.HTTPException) as error:
+        sys.exit(f"lp.py: {error}")
+
+
 def cmd_ppa_sources(args):
     print(json.dumps({name: entry["version"] for name, entry in ppa_sources(args.ppa, args.series).items()}))
 
@@ -398,6 +472,13 @@ def main():
     p.add_argument("--ppa", required=True)
     p.add_argument("--series", required=True)
     p.set_defaults(func=cmd_ppa_sources)
+
+    p = sub.add_parser("ppa-debian", help="unpack the debian/ directory of a version in a PPA")
+    p.add_argument("source")
+    p.add_argument("version")
+    p.add_argument("--ppa", required=True)
+    p.add_argument("--dest", required=True, help="directory for debian/ and the downloaded files")
+    p.set_defaults(func=cmd_ppa_debian)
 
     p = sub.add_parser("ppa-max-n", help="highest N of a base version in a PPA, in any state")
     p.add_argument("source")

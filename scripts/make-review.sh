@@ -2,7 +2,9 @@
 ## Write the review of a source package built by build-source.sh:
 ##  debdiff.diff  the whole difference between the source package and Ubuntu
 ##  code.diff     the code changes with all patches applied
-##  summary.md    patches, ebuild edits, debian/ changes and the changelog entry
+##  summary.md    patches, ebuild edits, debian/ changes and the changelog entry,
+##                and with --staging the debian/ files that differ from the
+##                version in staging (none if staging has no version yet)
 
 set -euo pipefail
 source "$(dirname "$0")"/lib.sh
@@ -20,6 +22,8 @@ while [[ $# -gt 0 ]]; do
 		--series) series=$2; shift 2 ;;
 		--overlay-pkg) overlay_pkg=$2; shift 2 ;;
 		--overlay-commit) overlay_commit=$2; shift 2 ;;
+		--staging) staging=$2; shift 2 ;;
+		--staging-ppa) staging_ppa=$2; shift 2 ;;
 		--) shift; break ;;
 		*) die "Unknown option: $1" ;;
 	esac
@@ -49,6 +53,25 @@ fi
 description() {
 	sed -n 's/^Description: //p;T;q' "$1"
 }
+
+## The debian/ files that differ from the version in staging, which the issue
+##  sums up as "debian" among the changes. Only its debian/ is downloaded, or
+##  the whole source if it has no separate debian tarball (see lp.py).
+since_staging=
+if [[ -n ${staging_ppa:-} ]]; then
+	if [[ -z ${staging:-} ]]; then
+		since_staging="Staging has no version for this series yet."
+	elif reason=$(python3 -I "${REPO_ROOT}"/scripts/lp.py ppa-debian "${SOURCE_NAME}" "${staging}" \
+			--ppa "${staging_ppa}" --dest "${work}"/staging 2>&1 >/dev/null); then
+		since_staging="Compared with \`${staging}\` in \`ppa:${staging_ppa}\`, without \`debian/changelog\`:"$'\n\n'
+		since_staging+=$(debian_since "${work}"/staging/debian "${checked}"/debian) || true
+		if [[ ${since_staging} == *$'\n\n' ]]; then
+			since_staging+="None."
+		fi
+	else
+		since_staging="Not compared with \`${staging}\` in \`ppa:${staging_ppa}\`: ${reason##*$'\n'}"
+	fi
+fi
 
 {
 	echo "# ${SOURCE_NAME} $(dpkg-parsechangelog -l "${checked}"/debian/changelog -S Version)"
@@ -90,13 +113,19 @@ description() {
 		echo '```'
 		echo
 	fi
+	if [[ -n ${since_staging} ]]; then
+		echo "## debian/ since staging"
+		echo
+		echo "${since_staging}"
+		echo
+	fi
 	echo "## debian/ changes"
 	echo
 	if [[ -s ${work}/debian.diff ]]; then
 		echo "Without \`debian/patches/\` and \`debian/changelog\`:"
 		echo
 		echo '```diff'
-		cat "${work}"/debian.diff
+		debian_binary_lines "${work}" < "${work}"/debian-review.diff
 		echo '```'
 	else
 		echo "None, apart from the patches and the changelog."

@@ -148,13 +148,14 @@ packages/<package>/
   debian/                 files copied over debian/
 scripts/
   build-source.sh         build the source package of one package
-  make-review.sh          create debdiff.diff, code.diff and summary.md for a build
+  make-review.sh          create debdiff.diff, code.diff and summary.md for a build (for review,
+                          also the debian/ files that differ from the version in staging)
   test-build.sh           build binary packages locally from a source package
   run-local.sh            run a script in the Ubuntu build container
   plan.sh                 list packages whose Ubuntu version or input changed
   upload.sh               sign a source package and upload it to staging
   approve.py              manage the approval issues and their commands
-  lp.py                   query Launchpad (versions, build states)
+  lp.py                   query Launchpad (versions, build states, the debian/ of a PPA version)
   lp_write.py             change Launchpad (copy to the main PPA, retry builds)
   lp_login.py             create Launchpad credentials for lp_write.py (public write access only)
   dep3.py                 convert an overlay patch header to a DEP-3 header
