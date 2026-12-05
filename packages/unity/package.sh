@@ -19,6 +19,7 @@ PATCHES=(
 	follow-gtk-theme-set-after-start.patch
 	prevent-compiz-segfault-by-guarding-pthread_join.patch
 	prevent-duplicate-reboot-shutdown-dialog.patch
+	redraw-centered-title-when-menus-show-or-hide.patch
 	redraw-title-bar-when-menus-change.patch
 	remove-all-code-related-to-online-search.patch
 	revert-unwanted-ubuntu-unity-changes.patch

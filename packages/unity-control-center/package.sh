@@ -134,6 +134,14 @@ src_edit() {
 		panels/sharing/unity-sharing-panel.desktop.in.in || return 1
 	grep -qx "_Name=Sharing" panels/sharing/unity-sharing-panel.desktop.in.in || return 1
 
+	# Colored Wacom panel icon of cinnamon-settings-daemon, which unity-session #
+	#  depends on. Yaru has only input-tablet-symbolic, which hides the colored #
+	#  input-tablet of its parent themes #
+	sed -i \
+		-e "s/^Icon=input-tablet$/Icon=csd-wacom/" \
+		panels/wacom/unity-wacom-panel.desktop.in.in || return 1
+	grep -qx "Icon=csd-wacom" panels/wacom/unity-wacom-panel.desktop.in.in || return 1
+
 	# Install only the online-accounts icons for the gnome-online-accounts-gtk #
 	#  launcher. debian/rules disables the online-accounts panel #
 	sed -i \
