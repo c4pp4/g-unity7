@@ -300,7 +300,9 @@ unpacked source trees are removed when the build succeeds and kept when it
 fails. While they exist, Firefox and Thunderbird need about 17 GB.
 
 To build on another disk, set `BUILD_DIR` or make `build` a symlink;
-`run-local.sh` mounts either one in the container.
+`run-local.sh` mounts either one in the container. The container's `/tmp` is
+a tmpfs, so temporary files, such as the two source trees that `debdiff`
+unpacks for the review, stay in memory.
 
 ## Versions
 

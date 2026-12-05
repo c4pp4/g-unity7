@@ -40,10 +40,14 @@ if [[ -n ${rebuild} ]] || ! podman image exists "${image}"; then
 	podman build --pull=newer -t "${image}" -f "${REPO_ROOT}"/Containerfile "${REPO_ROOT}"
 fi
 
+## /tmp, also HOME, is a tmpfs: temporary files, such as the two source trees
+##  that debdiff unpacks for the review, stay in memory instead of podman's
+##  storage on disk.
 args=(
 	--rm
 	-v "${REPO_ROOT}:/work"
 	-v "${overlay}:/overlay:ro"
+	--tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777
 	-e OVERLAY_DIR=/overlay
 	-e HOME=/tmp
 	-e DEBEMAIL="${DEBEMAIL}"
