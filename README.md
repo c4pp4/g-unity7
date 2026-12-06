@@ -120,13 +120,14 @@ sudo reboot
 ```
 
 `apt autoremove` keeps the packages that an installed package depends on,
-recommends or suggests. Eye of GNOME, MATE Terminal and Synaptic therefore
-stay: Nemo suggests Eye of GNOME, libfile-desktopentry-perl recommends a
-terminal, and Software Updater and apt list Synaptic as an alternative and a
-suggestion. Remove the ones you do not want:
+recommends or suggests. Eye of GNOME, Evince, MATE Terminal and Synaptic
+therefore stay: Nemo suggests Eye of GNOME and Evince,
+libfile-desktopentry-perl recommends a terminal, and Software Updater and apt
+list Synaptic as an alternative and a suggestion. Remove the ones you do not
+want:
 
 ```
-sudo apt purge eog mate-terminal synaptic
+sudo apt purge eog evince mate-terminal synaptic
 sudo apt autoremove --purge
 ```
 
