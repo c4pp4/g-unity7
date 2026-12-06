@@ -93,7 +93,7 @@ The running session still uses the old versions of Unity, Compiz and GTK 3.
 The login screen and services such as PipeWire, which replaces PulseAudio on
 Ubuntu Unity, start with the new packages only after a restart.
 
-### Going back to Ubuntu
+### Going back to Ubuntu Unity
 
 `ppa-purge` reinstalls the Ubuntu versions of the packages from the PPA and
 removes the packages that only the PPA has, such as `g-unity7-desktop`:
@@ -109,8 +109,8 @@ X session scripts, go with them. The configuration files of `g-unity7-apt-pin`
 stay until `sudo apt purge g-unity7-apt-pin`; without the PPA, they change
 nothing.
 
-`ppa-purge` does not reinstall the packages that `g-unity7-cleanup` removed. On
-Ubuntu Unity, reinstall them with its task, remove the packages that only
+`ppa-purge` does not reinstall the packages that `g-unity7-cleanup` removed.
+Reinstall them with the task of Ubuntu Unity, remove the packages that only
 G Unity⁷ needed, then restart:
 
 ```
@@ -130,10 +130,10 @@ sudo apt purge eog mate-terminal synaptic
 sudo apt autoremove --purge
 ```
 
-Before upgrading to the next Ubuntu release, go back to Ubuntu with `ppa-purge`
-until the PPA has packages for that release. The upgrade disables the PPA but
-keeps its packages, and many of them have the same or a higher version than the
-packages of the new release.
+Before upgrading to the next Ubuntu release, go back to the Ubuntu packages with
+`ppa-purge` until the PPA has packages for that release. The upgrade disables
+the PPA but keeps its packages, and many of them have the same or a higher
+version than the packages of the new release.
 
 ## Layout
 
@@ -386,6 +386,17 @@ seeds of Ubuntu Unity that `g-unity7-desktop` was last compared with
 overlay item again only when a commit changes its files. The checks for overlay
 and archive changes and for packages behind run once a day, or at once with
 `gh workflow run review.yml -f check=true`.
+
+The last section of the issue shows how many times apt downloaded
+`g-unity7-desktop` from the main PPA: each of its last three versions in all and
+in the last seven days, without the successful jobs of `install.yml` that
+install from the main PPA. Every system downloads each version of the
+metapackage once, when it installs it or upgrades to it, so the count of the
+newest version is about the number of systems that use it. Tests in a VM count
+as well, and a failed job of `install.yml` is not subtracted, although it may
+have downloaded the packages. The scheduled update reads the counts from
+Launchpad once a day, or at once with `-f check=true`. The section does not keep
+the issue open.
 
 The issue keeps its state, such as the versions for review and the checked
 items, in a comment at the top of its body: JSON compressed with gzip, in base64

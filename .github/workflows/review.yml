@@ -23,7 +23,7 @@ on:
         required: false
         default: ''
       check:
-        description: With an empty command, check for overlay and archive changes and for the packages behind now, not only once a day
+        description: With an empty command, check for overlay and archive changes, for the packages behind and the downloads from the main PPA now, not only once a day
         type: boolean
         default: false
 
@@ -66,9 +66,12 @@ jobs:
       fail-fast: false
       matrix:
         series: ${{ fromJSON(needs.series.outputs.series) }}
+    ## actions: read for the runs of install.yml, whose downloads from the main
+    ##  PPA the issue subtracts
     permissions:
       contents: read
       issues: write
+      actions: read
     steps:
       - run: |
           for i in 1 2 3; do apt-get update -qq && break; [ "$i" -lt 3 ] || exit 1; sleep 60; done

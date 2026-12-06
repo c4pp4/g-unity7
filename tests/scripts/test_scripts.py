@@ -1111,6 +1111,20 @@ class WorkflowContract(unittest.TestCase):
         self.assertNotIn("environment:", job)
         self.assertIn('--method PUT "repos/$GITHUB_REPOSITORY/issues/$NUMBER/lock"', job)
 
+    def test_the_install_jobs_of_the_main_ppa(self):
+        """The issue subtracts the downloads of install.yml from the main PPA.
+        It finds them as the jobs install (<series>, main), which the refresh
+        job of review.yml may read."""
+        job = self.job("install.yml", "install")
+        self.assertRegex(job, r"\n      matrix:\n        series: [^\n]*\n        ppa: \[staging, main\]\n"
+                              r"(?!        \S)")
+        self.assertNotRegex(job, re.compile(r"^    name:", re.M))
+        self.assertIn("tests/staging/install.sh ${{ matrix.ppa }} ${{ matrix.series }}", job)
+        self.assertTrue(approve.INSTALL_JOB_RE.fullmatch("install (stonking, main)"))
+        self.assertFalse(approve.INSTALL_JOB_RE.fullmatch("install (stonking, staging)"))
+        self.assertRegex(self.job("review.yml", "refresh"),
+                         r"\n    permissions:\n(?:      \S.*\n)*      actions: read\n")
+
 
 class Promote(unittest.TestCase):
     pkgs = {"unity": {"source": "unity", "group": "desktop"},
@@ -1675,6 +1689,182 @@ class Refresh(unittest.TestCase):
                     mock.patch.object(approve, "retire_dropped") as retire:
                 approve.refresh(None, state(), {"unity": {"source": "unity"}})
             self.assertEqual(retire.call_count, calls)
+
+
+class Downloads(unittest.TestCase):
+    """The downloads of g-unity7-desktop from the main PPA, the last section of
+    the issue."""
+
+    @staticmethod
+    def refresh(s, **kwargs):
+        with mock.patch.object(approve, "promote_rows", return_value=({}, [])), \
+                mock.patch.object(lp, "foreign_sources", return_value=[]), \
+                mock.patch.object(approve, "check_drift"), \
+                mock.patch.object(approve, "check_behind"), \
+                mock.patch.object(approve, "last_commit_time", return_value=None), \
+                mock.patch.object(approve, "save", return_value=None), \
+                mock.patch.object(approve, "notify_new"), \
+                mock.patch.object(approve, "retire_dropped"):
+            approve.refresh(None, s, {"unity": {"source": "unity"}}, **kwargs)
+
+    def test_download_counts_of_the_last_versions(self):
+        entries = [
+            {"binary_package_version": "1+gu7.33~26.10", "self_link": "pub/33",
+             "date_published": "2026-12-01T14:01:23.123456+00:00"},
+            ## Published again: the first publication counts
+            {"binary_package_version": "1+gu7.33~26.10", "self_link": "pub/33-again",
+             "date_published": "2026-12-08T10:00:00.000001+00:00"},
+            {"binary_package_version": "1+gu7.32~26.10", "self_link": "pub/32",
+             "date_published": "2026-11-20T09:00:00.5+00:00"},
+            {"binary_package_version": "1+gu7.31~26.10", "self_link": "pub/31",
+             "date_published": "2026-11-10T09:00:00+00:00"},
+            {"binary_package_version": "1+gu7.30~26.10", "self_link": "pub/30",
+             "date_published": "2026-11-01T09:00:00+00:00"},
+            ## Not published yet
+            {"binary_package_version": "1+gu7.34~26.10", "self_link": "pub/34", "date_published": None},
+        ]
+        daily = {"pub/33": {"2026-12-01": 2}, "pub/32": {}, "pub/31": {"2026-11-11": 1}}
+        with mock.patch.object(lp, "collection", return_value=iter(entries)) as collection, \
+                mock.patch.object(lp, "get", side_effect=lambda link, params: daily[link]) as get:
+            found = lp.download_counts("c4pp4/g-unity7", "g-unity7-desktop", "stonking", 3)
+        self.assertEqual(found, [
+            {"version": "1+gu7.33~26.10", "published": "2026-12-01T14:01:23Z", "daily": {"2026-12-01": 2}},
+            {"version": "1+gu7.32~26.10", "published": "2026-11-20T09:00:00Z", "daily": {}},
+            {"version": "1+gu7.31~26.10", "published": "2026-11-10T09:00:00Z", "daily": {"2026-11-11": 1}}])
+        archive, params = collection.call_args.args
+        self.assertEqual(archive, "https://api.launchpad.net/devel/~c4pp4/+archive/ubuntu/g-unity7")
+        self.assertEqual((params["binary_name"], params["exact_match"], params["distro_arch_series"]),
+                         ("g-unity7-desktop", "true", "https://api.launchpad.net/devel/ubuntu/stonking/amd64"))
+        self.assertEqual(get.call_args.args[1], {"ws.op": "getDailyDownloadTotals"})
+
+    def test_install_jobs(self):
+        runs = {"workflow_runs": [{"id": 1}, {"id": 2}]}
+        jobs = {1: [{"name": "install (main)", "conclusion": "success", "started_at": "2026-12-01T10:00:00Z"},
+                    ## A failed job is left out
+                    {"name": "install (main)", "conclusion": "failure", "started_at": "2026-12-01T14:03:56Z"},
+                    ## Before the series matrix: the job of the first series
+                    {"name": "install (main)", "conclusion": "success", "started_at": "2026-12-01T15:16:08Z"},
+                    {"name": "install (staging)", "conclusion": "success", "started_at": "2026-12-01T15:16:31Z"}],
+                2: [{"name": "series", "conclusion": "success", "started_at": "2026-12-02T01:19:19Z"},
+                    {"name": "install (stonking, staging)", "conclusion": "success",
+                     "started_at": "2026-12-02T01:19:30Z"},
+                    {"name": "install (stonking, main)", "conclusion": "success",
+                     "started_at": "2026-12-02T01:19:31Z"},
+                    {"name": "install (tenacious, main)", "conclusion": "success",
+                     "started_at": "2026-12-02T01:19:32Z"}]}
+        paths = []
+
+        def github(method, path, data=None, raw=False):
+            paths.append(path)
+            if "/actions/workflows/" in path:
+                return runs
+            return {"jobs": jobs[int(re.search(r"/runs/(\d+)/", path).group(1))]}
+
+        for series, found in (("stonking", ["2026-12-01T15:16:08Z", "2026-12-02T01:19:31Z"]),
+                              ("tenacious", ["2026-12-02T01:19:32Z"])):
+            paths.clear()
+            with mock.patch.dict(approve.CONFIG, series=series, all_series=["stonking", "tenacious"]), \
+                    mock.patch.object(approve, "github", side_effect=github):
+                self.assertEqual(approve.install_jobs("2026-12-01T14:01:23Z"), found)
+        self.assertEqual(paths, ["/repos/c4pp4/g-unity7/actions/workflows/install.yml/runs"
+                                 "?created=%3E%3D2026-12-01&per_page=100&page=1",
+                                 "/repos/c4pp4/g-unity7/actions/runs/1/jobs?filter=all&per_page=100",
+                                 "/repos/c4pp4/g-unity7/actions/runs/2/jobs?filter=all&per_page=100"])
+
+    def test_rows_subtract_the_install_jobs(self):
+        versions = [
+            {"version": "1+gu7.35~26.10", "published": "2026-12-10T12:00:00Z", "daily": {}},
+            {"version": "1+gu7.34~26.10", "published": "2026-12-05T12:00:00Z",
+             "daily": {"2026-12-05": 3, "2026-12-06": 2, "2026-12-08": 1}},
+            {"version": "1+gu7.33~26.10", "published": "2026-12-01T14:01:23Z",
+             "daily": {"2026-12-01": 2, "2026-12-02": 2, "2026-12-06": 1}},
+        ]
+        ## Two jobs downloaded 1+gu7.33 and one 1+gu7.34. Launchpad has not
+        ##  counted the downloads of 2026-12-09 yet, so the last job counts
+        ##  for none.
+        installs = ["2026-12-01T15:16:08Z", "2026-12-02T01:19:31Z", "2026-12-06T04:30:00Z",
+                    "2026-12-09T04:30:00Z"]
+        rows, last_day = approve.download_rows(versions, installs, "2026-12-10")
+        self.assertEqual(last_day, "2026-12-08")
+        self.assertEqual(rows, [
+            {"version": "1+gu7.35~26.10", "published": "2026-12-10", "downloads": 0, "install": 0,
+             "others": 0, "recent": 0},
+            {"version": "1+gu7.34~26.10", "published": "2026-12-05", "downloads": 6, "install": 1,
+             "others": 5, "recent": 5},
+            {"version": "1+gu7.33~26.10", "published": "2026-12-01", "downloads": 5, "install": 2,
+             "others": 3, "recent": 1}])
+        ## Never below zero
+        rows, _ = approve.download_rows(
+            [{"version": "1+gu7.33~26.10", "published": "2026-12-01T14:01:23Z", "daily": {"2026-12-01": 1}}],
+            installs[:1] * 2, "2026-12-03")
+        self.assertEqual((rows[0]["install"], rows[0]["others"], rows[0]["recent"]), (2, 0, 0))
+
+    def test_check_downloads(self):
+        versions = [{"version": "1+gu7.33~26.10", "published": "2026-12-01T14:01:23Z",
+                     "daily": {"2026-12-01": 2, "2026-12-02": 2}}]
+        s = state()
+        with mock.patch.object(lp, "download_counts", return_value=versions) as counts, \
+                mock.patch.object(approve, "install_jobs",
+                                  return_value=["2026-12-01T15:16:08Z", "2026-12-02T01:19:31Z"]) as jobs, \
+                mock.patch.object(approve, "utc_now", return_value="2026-12-06T05:00:00Z"):
+            approve.check_downloads(s)
+        counts.assert_called_once_with(approve.CONFIG["main"], "g-unity7-desktop", approve.CONFIG["series"], 3)
+        jobs.assert_called_once_with("2026-12-01T14:01:23Z")
+        self.assertEqual(s["downloads"], {"rows": [{"version": "1+gu7.33~26.10", "published": "2026-12-01",
+                                                    "downloads": 4, "install": 2, "others": 2, "recent": 2}],
+                                          "last_day": "2026-12-02", "checked": "2026-12-06T05:00:00Z"})
+        ## No version in the main PPA yet
+        with mock.patch.object(lp, "download_counts", return_value=[]), \
+                mock.patch.object(approve, "install_jobs") as jobs:
+            approve.check_downloads(s)
+        jobs.assert_not_called()
+        self.assertEqual(s["downloads"]["rows"], [])
+
+    def test_only_the_scheduled_update_checks_them_once_a_day(self):
+        """cmd_refresh passes downloads, the commands do not: their jobs may
+        not read the runs of install.yml. The check runs once a day, or at once
+        with check."""
+        old, now = "2026-12-01T00:00:00Z", approve.utc_now()
+        for downloads, checked, check, calls in ((False, old, False, 0), (True, now, False, 0),
+                                                 (True, old, False, 1), (True, now, True, 1)):
+            s = state(drift_checked=now, downloads={"rows": [], "last_day": "", "checked": checked})
+            with mock.patch.object(approve, "check_downloads") as check_downloads:
+                self.refresh(s, check=check, downloads=downloads)
+            self.assertEqual(check_downloads.call_count, calls, (downloads, checked, check))
+        with mock.patch.object(approve, "find_issue", return_value=None), \
+                mock.patch.object(approve, "refresh") as refresh:
+            approve.cmd_refresh(argparse.Namespace(check=False))
+        self.assertIs(refresh.call_args.kwargs["downloads"], True)
+
+    def test_a_failed_check_keeps_the_last_counts(self):
+        last = {"rows": [], "last_day": "2026-12-03", "checked": "2026-12-04T05:00:00Z"}
+        s = state(drift_checked=approve.utc_now(), downloads=dict(last))
+        versions = [{"version": "1+gu7.33~26.10", "published": "2026-12-01T14:01:23Z", "daily": {}}]
+        forbidden = urllib.error.HTTPError("https://api.github.com", 403, "Forbidden", {}, None)
+        with mock.patch.object(lp, "download_counts", return_value=versions), \
+                mock.patch.object(approve, "github", side_effect=forbidden), \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as out, \
+                mock.patch("sys.stderr", new_callable=io.StringIO):
+            self.refresh(s, downloads=True)
+        self.assertEqual(s["downloads"], last)
+        self.assertIn("::warning::The check of the downloads from the main PPA failed.", out.getvalue())
+
+    def test_render(self):
+        rows = [{"version": "1+gu7.33~26.10", "published": "2026-12-01", "downloads": 4, "install": 2,
+                 "others": 2, "recent": 2}]
+        body = approve.render(state(downloads={"rows": rows, "last_day": "2026-12-03",
+                                               "checked": "2026-12-06T05:00:00Z"}))
+        ## The last section
+        self.assertTrue(body.split("\n## ")[-1].startswith("Downloads from the main PPA\n"))
+        self.assertIn("| `g-unity7-desktop` | In the main PPA since | Downloads | `install.yml` | Others | "
+                      "Others, last 7 days |", body)
+        self.assertIn("| `1+gu7.33~26.10` | 2026-12-01 | 4 | 2 | 2 | 2 |", body)
+        self.assertIn("Launchpad counts the downloads by day: the last counted one is from 2026-12-03, "
+                      "checked 2026-12-06.", body)
+        body = approve.render(state(downloads={"rows": [], "last_day": "", "checked": "2026-12-06T05:00:00Z"}))
+        self.assertIn("The main PPA has no `g-unity7-desktop` for this series yet.", body)
+        ## Not checked yet
+        self.assertNotIn("Downloads from the main PPA", approve.render(state()))
 
 
 class MainWatch(unittest.TestCase):

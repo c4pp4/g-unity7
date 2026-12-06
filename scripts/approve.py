@@ -2,7 +2,8 @@
 """Manage the G Unity⁷ approval issue of a series: versions waiting for review
 before the upload to the staging PPA, versions waiting for promotion to the
 main PPA, builds that are behind Ubuntu and Debian, overlay and archive changes
-for the ports, and the commands given in its comments. Each series in
+for the ports, the downloads of g-unity7-desktop from the main PPA, and the
+commands given in its comments. Each series in
 config.sh has its own issue, with the labels approve and series:<series>. A new
 issue is locked, so that only the collaborators and the bot can comment on it,
 and pinned above the issue list. The daily check closes and unpins the issue of
@@ -26,6 +27,7 @@ history since the overlay commits in the state), LP_CREDENTIALS_FILE (for
 
 import argparse
 import base64
+import datetime
 import gzip
 import hashlib
 import http.client
@@ -126,6 +128,18 @@ SEEDS_CHECKED = "0.30"
 ## Seconds between two checks for changes of the overlay and the archive, and
 ##  how long a package is behind Ubuntu or Debian before the issue shows it
 DRIFT_INTERVAL = 24 * 60 * 60
+## The scheduled update shows the downloads of DOWNLOADS_PACKAGE from the main
+##  PPA, checked once a day (DRIFT_INTERVAL): of its last DOWNLOADS_VERSIONS
+##  versions, in all and in the last DOWNLOADS_DAYS days. Every system
+##  downloads each version of the metapackage once.
+DOWNLOADS_PACKAGE = "g-unity7-desktop"
+DOWNLOADS_VERSIONS = 3
+DOWNLOADS_DAYS = 7
+## The jobs of install.yml that install from the main PPA, one for each series
+##  (see WorkflowContract). Its runs before 2026-12-02 had one series and the
+##  job "install (main)".
+INSTALL_WORKFLOW = "install.yml"
+INSTALL_JOB_RE = re.compile(r"install \((?:(?P<series>[^,()]+), )?main\)")
 ## GitHub disables the scheduled workflows of a public repository after 60
 ##  days without activity. The issue warns this many days after the last
 ##  commit.
@@ -252,7 +266,7 @@ def load_state(issue):
         sys.exit("approve.py: a newer approve.py wrote the state of the issue")
     state["version"] = STATE_VERSION
     for key in ("review", "rejected", "uptodate", "promote", "seen", "ported", "drift", "behind",
-                "failed_builds", "plan_errors", "mozilla", "foreign"):
+                "failed_builds", "plan_errors", "mozilla", "foreign", "downloads"):
         state.setdefault(key, {})
     state.setdefault("stale", [])
     state.setdefault("drift_checked", "")
@@ -796,6 +810,72 @@ def last_commit_time():
     return int(out) if out.isdigit() else None
 
 
+## Downloads from the main PPA.
+
+def install_jobs(since):
+    """Return the start times, since the time since and oldest first, of the
+    jobs of install.yml that installed from the main PPA for the series of the
+    issue: the successful ones, of all attempts of each run. A failed job is
+    left out, as apt may have stopped before it downloaded anything."""
+    runs, page = [], 1
+    while True:
+        found = github("GET", f"/repos/{repo()}/actions/workflows/{INSTALL_WORKFLOW}/runs"
+                              f"?created=%3E%3D{since[:10]}&per_page=100&page={page}")["workflow_runs"]
+        runs += found
+        if len(found) < 100:
+            break
+        page += 1
+    starts = []
+    for run in runs:
+        for job in github("GET", f"/repos/{repo()}/actions/runs/{run['id']}/jobs?filter=all&per_page=100")["jobs"]:
+            match = INSTALL_JOB_RE.fullmatch(job["name"])
+            if (match and (match["series"] or CONFIG["all_series"][0]) == CONFIG["series"]
+                    and job["conclusion"] == "success" and job["started_at"] >= since):
+                starts.append(job["started_at"])
+    return sorted(starts)
+
+
+def download_rows(versions, installs, today):
+    """Return the rows of the downloads table, from the versions of
+    lp.download_counts and the start times of install_jobs, and the day of the
+    last counted download. A job downloaded the newest version published before
+    it started. Launchpad counts the downloads with a delay, so a job is
+    subtracted only up to the last day with a counted download: every job
+    downloads the metapackage."""
+    last_day = max((day for v in versions for day, count in v["daily"].items() if count), default="")
+    first_recent = (datetime.date.fromisoformat(today)
+                    - datetime.timedelta(days=DOWNLOADS_DAYS - 1)).isoformat()
+    rows, next_published = [], None
+    for v in versions:
+        jobs = [t for t in installs
+                if v["published"] <= t and (next_published is None or t < next_published) and t[:10] <= last_day]
+        downloads = sum(v["daily"].values())
+        recent = sum(count for day, count in v["daily"].items() if day >= first_recent)
+        recent_jobs = sum(t[:10] >= first_recent for t in jobs)
+        rows.append({"version": v["version"], "published": v["published"][:10], "downloads": downloads,
+                     "install": len(jobs), "others": max(downloads - len(jobs), 0),
+                     "recent": max(recent - recent_jobs, 0)})
+        next_published = v["published"]
+    return rows, last_day
+
+
+def check_downloads(state):
+    """Record the downloads of DOWNLOADS_PACKAGE from the main PPA for the
+    series of the issue (download_rows)."""
+    versions = lp.download_counts(CONFIG["main"], DOWNLOADS_PACKAGE, CONFIG["series"], DOWNLOADS_VERSIONS)
+    installs = install_jobs(versions[-1]["published"]) if versions else []
+    now = utc_now()
+    rows, last_day = download_rows(versions, installs, now[:10])
+    state["downloads"] = {"rows": rows, "last_day": last_day, "checked": now}
+
+
+def downloads_due(state):
+    """Return whether the last check of the downloads is older than
+    DRIFT_INTERVAL."""
+    checked = state["downloads"].get("checked")
+    return not checked or seconds_since(checked) >= DRIFT_INTERVAL
+
+
 ## The issue body.
 
 def shorten(text, size):
@@ -919,6 +999,25 @@ def render(state, pkgs=None, short=False):
                 f"The last commit is {state['inactive_days']} days old. GitHub disables the "
                 "scheduled workflows of a public repository after 60 days without activity. Push "
                 "a commit to keep `ppa.yml` and `review.yml` running.", ""]
+
+    ## Last, so that a body too long loses it first
+    downloads = state["downloads"]
+    if downloads.get("checked"):
+        out += ["## Downloads from the main PPA", ""]
+        if downloads["rows"]:
+            out += [f"| `{DOWNLOADS_PACKAGE}` | In the main PPA since | Downloads | `{INSTALL_WORKFLOW}` | "
+                    f"Others | Others, last {DOWNLOADS_DAYS} days |", "|---|---|---|---|---|---|"]
+            out += [f"| `{r['version']}` | {r['published']} | {r['downloads']} | {r['install']} | "
+                    f"{r['others']} | {r['recent']} |" for r in downloads["rows"]]
+            last = (f"the last counted one is from {downloads['last_day']}" if downloads["last_day"]
+                    else "none is counted yet")
+            out += ["", "Each system downloads a new version of the metapackage once, when it installs it "
+                    "or upgrades to it, so Others of the newest version is about the number of systems "
+                    f"that use it. The successful jobs of `{INSTALL_WORKFLOW}` install from the main PPA "
+                    "once a week and when it is started by hand; tests in a VM are among the others. "
+                    f"Launchpad counts the downloads by day: {last}, checked {downloads['checked'][:10]}.", ""]
+        else:
+            out += [f"The main PPA has no `{DOWNLOADS_PACKAGE}` for this series yet.", ""]
     return "\n".join(out)
 
 
@@ -1109,9 +1208,11 @@ def notify_new(issue, state, commit_time=None):
         state["inactive_warned"] = commit_time
 
 
-def refresh(issue, state, pkgs=None, check=False):
+def refresh(issue, state, pkgs=None, check=False, downloads=False):
     """Update the issue. The checks for overlay and archive changes and for the
-    packages behind run once a day (DRIFT_INTERVAL), or now with check."""
+    packages behind run once a day (DRIFT_INTERVAL), or now with check. With
+    downloads, the check of the downloads from the main PPA as well; only the
+    refresh job of review.yml may read the runs of install.yml."""
     pkgs = pkgs or packages()
     state["promote"], state["stale"] = promote_rows(pkgs, state["promote"])
     check_main(state)
@@ -1128,16 +1229,25 @@ def refresh(issue, state, pkgs=None, check=False):
         if CONFIG["series"] == CONFIG["all_series"][0]:
             retire_dropped()
         checked = True
-        for check, what in ((check_drift, "overlay and archive changes"),
-                            (check_behind, "packages behind Ubuntu, Debian and Mozilla")):
+        for daily_check, what in ((check_drift, "overlay and archive changes"),
+                                  (check_behind, "packages behind Ubuntu, Debian and Mozilla")):
             try:
-                check(state, pkgs)
+                daily_check(state, pkgs)
             except (*LP_ERRORS, subprocess.CalledProcessError, ValueError):
                 traceback.print_exc()
                 print(f"::warning::The check for {what} failed. Its section keeps the items of the last check.")
                 checked = False
         if checked:
             state["drift_checked"] = utc_now()
+    ## Tried again at the next refresh until it succeeds, without the checks
+    ##  above
+    if downloads and (check or downloads_due(state)):
+        try:
+            check_downloads(state)
+        except (*LP_ERRORS, *GITHUB_ERRORS):
+            traceback.print_exc()
+            print("::warning::The check of the downloads from the main PPA failed. Its section keeps the "
+                  "counts of the last check.")
     if state["stale"]:
         print(f"::warning::Launchpad gave no state for {len(state['stale'])} packages. "
               "They keep their rows from the last update.")
@@ -1700,7 +1810,7 @@ def cmd_comment(args):
 def cmd_refresh(args):
     issue = find_issue()
     state = load_state(issue)
-    refresh(issue, state, check=args.check)
+    refresh(issue, state, check=args.check, downloads=True)
     ## The scheduled run fails, and GitHub sends a notice of it
     if state["foreign"]:
         sys.exit(f"approve.py: ppa:{CONFIG['main']} has versions that /promote did not copy from "
@@ -1719,8 +1829,9 @@ def main():
     sub = parser.add_subparsers(required=True)
 
     p = sub.add_parser("refresh", help="update the issue")
-    p.add_argument("--check", action="store_true", help="check for overlay and archive changes and for the "
-                                                         "packages behind now, not only once a day")
+    p.add_argument("--check", action="store_true", help="check for overlay and archive changes, for the "
+                                                         "packages behind and the downloads from the main "
+                                                         "PPA now, not only once a day")
     p.set_defaults(func=cmd_refresh)
 
     p = sub.add_parser("state", help="print the state JSON of the issue")

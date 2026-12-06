@@ -322,6 +322,34 @@ def foreign_sources(ppa, origin):
     return sorted(found, key=lambda s: s["created"], reverse=True)
 
 
+def download_counts(ppa, binary, series, limit, arch="amd64"):
+    """Return the last limit versions of a binary package that a PPA series has
+    published, newest first, with the downloads of each day: [{version,
+    published, daily: {day: count}}]. published is the time of the first
+    publication, in UTC as GitHub writes it (2026-12-01T14:01:23Z). Launchpad
+    counts the downloads of a .deb file in the PPA, so each publication of an
+    Architecture: all package shows the same count; arch only picks one of
+    them."""
+    params = {"ws.op": "getPublishedBinaries", "binary_name": binary, "exact_match": "true",
+              "distro_arch_series": f"{API}/ubuntu/{series}/{arch}", "ws.size": "300"}
+    first = {}
+    try:
+        for entry in collection(ppa_archive(ppa), params):
+            ## Launchpad writes the times in UTC: 2026-12-01T14:01:23.123456+00:00
+            published = entry["date_published"][:19] + "Z" if entry.get("date_published") else None
+            version = entry["binary_package_version"]
+            if published and (version not in first or published < first[version][0]):
+                first[version] = (published, entry["self_link"])
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        print(f"lp.py: PPA {ppa} not found", file=sys.stderr)
+    newest_first = sorted(first.items(), key=lambda item: item[1][0], reverse=True)[:limit]
+    return [{"version": version, "published": published,
+             "daily": get(link, {"ws.op": "getDailyDownloadTotals"})}
+            for version, (published, link) in newest_first]
+
+
 def ppa_max_n(source, ppa, base, tag, series_version=None):
     """Return the highest N of the versions <base>+<tag>.<N>~<series version> of
     a source in a PPA in any state, also deleted, or 0: in any series, or only
