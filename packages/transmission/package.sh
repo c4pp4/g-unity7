@@ -44,9 +44,11 @@ debian_edit() {
 src_edit() {
 	# 02-pre_src_prepare.ehooks: the progress bar of downloading torrents in the #
 	#  accent color of the theme (orange in Yaru) instead of blue, like the #
-	#  other progress bars #
+	#  other progress bars. Yaru fills a selected row with the accent, so the #
+	#  bar gets a white border there (files/transmission-ui.css) #
 	sed -i \
 		-e "s/^\(@define-color tr_transfer_down_color\) .*;$/\1 @theme_selected_bg_color;/" \
 		gtk/transmission-ui.css || return 1
 	grep -Fqx "@define-color tr_transfer_down_color @theme_selected_bg_color;" gtk/transmission-ui.css || return 1
+	cat "${FILESDIR}"/transmission-ui.css >> gtk/transmission-ui.css || return 1
 }
