@@ -1,0 +1,46 @@
+From f153553e4aeccf028a705374d238b83163d55e86 Mon Sep 17 00:00:00 2001
+From: Pablo Correa Gómez <ablocorrea@hotmail.com>
+Date: Sun, 27 Nov 2022 16:25:49 +0100
+Subject: [PATCH] REVERT ev-window: Remove unused ev_window_get_bookmarks_menu
+ function
+
+---
+ shell/ev-window.c | 12 ------------
+ shell/ev-window.h |  1 -
+ 2 files changed, 13 deletions(-)
+
+diff --git a/shell/ev-window.c b/shell/ev-window.c
+index 46d2176..2bbbb47 100644
+--- a/shell/ev-window.c
++++ b/shell/ev-window.c
+@@ -7331,6 +7331,18 @@ ev_window_get_dbus_object_path (EvWindow *ev_window)
+ #endif
+ }
+ 
++GMenuModel *
++ev_window_get_bookmarks_menu (EvWindow *ev_window)
++{
++	EvWindowPrivate *priv;
++
++	g_return_val_if_fail (EV_IS_WINDOW (ev_window), NULL);
++
++	priv = GET_PRIVATE (ev_window);
++
++	return G_MENU_MODEL (priv->bookmarks_menu);
++}
++
+ 
+ /**
+  * ev_window_get_toolbar:
+diff --git a/shell/ev-window.h b/shell/ev-window.h
+index 0f1d4cb..47d2b37 100644
+--- a/shell/ev-window.h
++++ b/shell/ev-window.h
+@@ -89,6 +89,7 @@ void		ev_window_print_range                    (EvWindow       *ev_window,
+                                                           int             first_page,
+                                                           int		 last_page);
+ const gchar    *ev_window_get_dbus_object_path           (EvWindow       *ev_window);
++GMenuModel     *ev_window_get_bookmarks_menu             (EvWindow       *ev_window);
+ void            ev_window_focus_view                     (EvWindow       *ev_window);
+ AdwHeaderBar   *ev_window_get_toolbar                    (EvWindow       *ev_window);
+ void            ev_window_handle_annot_popup             (EvWindow       *ev_window,
