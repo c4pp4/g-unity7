@@ -50,7 +50,7 @@ sudo g-unity7-cleanup
 It works like Gentoo's `emerge --depclean`. apt keeps the applications that are
 already installed and every installed alternative of a relation such as
 `vlc | showtime`. It also does not install the first alternative when another
-one is installed, for example Atril from `atril | papers | evince` when Papers
+one is installed, for example Evince from `evince | atril | papers` when Atril
 is installed. For each `g-unity7-desktop` application with several installed
 alternatives, `g-unity7-cleanup` asks which one to keep. The first alternative
 is recommended and offered for installation, and you can also install another

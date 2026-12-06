@@ -4,6 +4,7 @@
 RELATION_BASES=(
 	[cinnamon-session]=6.6.4-2a
 	[eog]=50.4-1a
+	[evince]=49~alpha-2ubuntu4
 	[gnome-calendar]=51.0-1build1
 	[gnome-contacts]=51.0-1a
 	[mailnag]=2.2.0-4a

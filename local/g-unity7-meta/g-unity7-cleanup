@@ -93,6 +93,7 @@ PROFILE_SECTION = re.compile(r"\[Profile[0-9]+\]")
 ##  applications of a package that replaces a set of alternatives.
 ADDS = {
     "eog": "with Unity's global menu",
+    "evince": "with Unity's global menu",
     "mate-utils": "with mate-screenshot, mate-disk-usage-analyzer and mate-system-log",
 }
 ## The duplicates of the task and the unused packages of the Ubuntu Unity image
