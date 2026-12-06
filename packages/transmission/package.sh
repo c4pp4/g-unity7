@@ -25,7 +25,7 @@ PATCHES=(
 ##  replaces this version with the Ubuntu one.
 
 debian_edit() {
-	# 02-pre_pkg_preinst.ehooks: remove StartupWMClass from the installed desktop #
+	# 03-pre_pkg_preinst.ehooks: remove StartupWMClass from the installed desktop #
 	#  file. Since 4.1.4 it is the Wayland app ID, which does not match the X11 #
 	#  window class, so bamf does not match the window #
 	rules_add_target --comment "G Unity⁷: StartupWMClass (the Wayland app ID since 4.1.4) does not match the X11 window class" \
@@ -39,4 +39,14 @@ debian_edit() {
 		"install -D -m 644 debian/g-unity7/apparmor-local-transmission-gtk debian/transmission-gtk/etc/apparmor.d/local/transmission-gtk" \
 		|| return 1
 	prerm_remove_on_downgrade transmission-gtk /etc/apparmor.d/local/transmission-gtk || return 1
+}
+
+src_edit() {
+	# 02-pre_src_prepare.ehooks: the progress bar of downloading torrents in the #
+	#  accent color of the theme (orange in Yaru) instead of blue, like the #
+	#  other progress bars #
+	sed -i \
+		-e "s/^\(@define-color tr_transfer_down_color\) .*;$/\1 @theme_selected_bg_color;/" \
+		gtk/transmission-ui.css || return 1
+	grep -Fqx "@define-color tr_transfer_down_color @theme_selected_bg_color;" gtk/transmission-ui.css || return 1
 }
