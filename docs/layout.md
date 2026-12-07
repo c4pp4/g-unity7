@@ -36,7 +36,7 @@ tests/
   staging/                apt simulation (check.sh) and a real installation (install.sh) from a PPA
   switch-series.sh        switch a test container to the series it tests
 Containerfile             the build container (Ubuntu 26.10, for the source packages of each series)
-docs/                     the documents that the README links to
+docs/                     the documents that the README links to, and its preview image (assets/)
 .github/workflows/
   ppa.yml                 run ppa-series.yml for each series that CI uploads, the oldest first
   ppa-series.yml          build the changed packages of a series, upload them or queue them for review

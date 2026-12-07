@@ -1,3 +1,5 @@
+[![Preview of G Unity⁷ Desktop][preview_image]][preview_image_url]
+
 # G Unity⁷ Desktop
 
 Ubuntu packages of the Unity7 desktop with the patches from the
@@ -39,6 +41,8 @@ sudo reboot
 [overlay]: https://github.com/c4pp4/gentoo-unity7
 [ports]: docs/ports.md
 [ppa]: https://launchpad.net/~c4pp4/+archive/ubuntu/g-unity7
+[preview_image]: https://raw.githubusercontent.com/c4pp4/g-unity7/master/docs/assets/preview.png "Preview of G Unity⁷ Desktop"
+[preview_image_url]: https://github.com/c4pp4/g-unity7/blob/master/docs/assets/preview.png
 [setup]: docs/setup.md
 [uploading]: docs/uploading_and_promoting.md
 [versions]: docs/versions.md
