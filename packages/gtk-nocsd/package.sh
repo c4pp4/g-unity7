@@ -20,3 +20,11 @@ PATCHES=(
 	check-header-titles-again-when-the-window-title-changes.patch
 	keep-header-titles-when-unity-shows-the-menus-instead.patch
 )
+
+debian_edit() {
+	# The patches add functions and variables, which the library exports and #
+	#  Ubuntu's symbols file does not list. Fail only when a symbol of the #
+	#  file disappears, as dpkg-gensymbols does by default #
+	sed -i -e "s/^export DPKG_GENSYMBOLS_CHECK_LEVEL = 4$/export DPKG_GENSYMBOLS_CHECK_LEVEL = 1/" debian/rules || return 1
+	grep -qx "export DPKG_GENSYMBOLS_CHECK_LEVEL = 1" debian/rules || return 1
+}
