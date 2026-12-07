@@ -141,8 +141,18 @@
 - GTK 4 applications no longer crash with IBus when a window closes.
 - File dialogs list folders first and open in the current folder instead of
   Recent.
-- Suggested: Mailnag, which loads its plugins with the current Python and shows
-  its notification icon, and Diodon, which works from its first run.
+
+## Optional applications
+
+`g-unity7-desktop` suggests Diodon and Mailnag. They and Zim come from the PPA
+when you install them.
+
+- Diodon, the clipboard manager, works from its first run and shows the icons
+  of copied files.
+- Mailnag, the mail notifier, loads its plugins with the current Python, shows
+  its notification icon and no longer stops checking mail when its connection
+  test fails.
+- Zim, the desktop wiki, has a panel icon for Yaru and its dark variant.
 
 ## Look
 
