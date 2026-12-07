@@ -61,9 +61,17 @@ debian_edit() {
 	echo "debian/g-unity7/99unity-session_a11y-bus etc/X11/Xsession.d/" >> debian/unity-session.install || return 1
 	grep -Fqx "debian/g-unity7/99unity-session_a11y-bus etc/X11/Xsession.d/" debian/unity-session.install || return 1
 
+	# Set the language and regional formats from ~/.pam_environment, where #
+	#  Ubuntu's accountsservice saves them and the PAM configuration of LightDM #
+	#  does not read them #
+	install -m 644 "${PKG_DIR}"/30unity-session_locale debian/g-unity7/ || return 1
+	echo "debian/g-unity7/30unity-session_locale etc/X11/Xsession.d/" >> debian/unity-session.install || return 1
+	grep -Fqx "debian/g-unity7/30unity-session_locale etc/X11/Xsession.d/" debian/unity-session.install || return 1
+
 	# Remove the Xsession.d scripts when the Ubuntu version replaces this one #
 	#  (ppa-purge) #
-	prerm_remove_on_downgrade unity-session /etc/X11/Xsession.d/85unity-session_appmenu-gtk-module \
+	prerm_remove_on_downgrade unity-session /etc/X11/Xsession.d/30unity-session_locale \
+		/etc/X11/Xsession.d/85unity-session_appmenu-gtk-module \
 		/etc/X11/Xsession.d/99unity-session_a11y-bus || return 1
 }
 

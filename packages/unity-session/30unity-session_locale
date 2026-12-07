@@ -1,0 +1,55 @@
+# The language and regional formats of the user in the Unity session. Ubuntu's
+# accountsservice saves them to ~/.pam_environment, which the PAM configuration
+# of GDM reads (pam_env with user_readenv=1), but not that of LightDM. LightDM
+# sets LANG from AccountsService, and pam_env replaces it with the LANG of
+# /etc/default/locale. Only the variables that accountsservice writes are set,
+# with values of the characters it allows.
+
+case :$XDG_CURRENT_DESKTOP: in
+	*:Unity:*)
+		if [ -r "$HOME/.pam_environment" ]; then
+			while read -r unity_session_name unity_session_value ||
+				[ -n "$unity_session_name" ]; do
+				case $unity_session_name in
+					*=*)
+						unity_session_value=${unity_session_name#*=}
+						unity_session_name=${unity_session_name%%=*}
+						;;
+					*)
+						case $unity_session_value in
+							DEFAULT=*)
+								unity_session_value=${unity_session_value#DEFAULT=}
+								;;
+							*)
+								continue
+								;;
+						esac
+						;;
+				esac
+
+				case $unity_session_name in
+					LANGUAGE|LANG|LC_[A-Z]*|PAPERSIZE)
+						;;
+					*)
+						continue
+						;;
+				esac
+
+				case $unity_session_name in
+					*[!A-Z_]*)
+						continue
+						;;
+				esac
+
+				case $unity_session_value in
+					''|*[!A-Za-z0-9_.@:+-]*)
+						continue
+						;;
+				esac
+
+				export "$unity_session_name=$unity_session_value"
+			done < "$HOME/.pam_environment"
+			unset unity_session_name unity_session_value
+		fi
+		;;
+esac
