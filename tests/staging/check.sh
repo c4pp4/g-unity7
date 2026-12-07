@@ -11,14 +11,17 @@
 ##  first package of a group in Depends or Recommends with one comes in its
 ##  G Unity⁷ version (apt leaves out a Recommends that it cannot satisfy, or
 ##  takes another alternative), which satisfies it; Breaks does not apply to the
-##  PPA version. An Ubuntu version that satisfies a relation, or that Breaks does
-##  not apply to, is only a warning: an Ubuntu update after the base of the
-##  relation, such as a security update, which the pins of g-unity7-apt-pin
-##  keep out until the PPA has its rebuild. The base is updated with the next
-##  change of the metapackage. With i386 builds of GTK 3 and IBus in the PPA,
-##  g-unity7-desktop must also install next to their i386 libraries, which Steam
-##  and Wine install (Multi-Arch: same needs the same version for each
-##  architecture).
+##  PPA version. When another package pulls in another alternative of a group,
+##  such as papers through xdg-desktop-portal-gnome on a minimal system, apt
+##  does not install the first one; it must then come in its G Unity⁷ version
+##  when asked for, which is only a warning. An Ubuntu version that satisfies a
+##  relation, or that Breaks does not apply to, is only a warning: an Ubuntu
+##  update after the base of the relation, such as a security update, which the
+##  pins of g-unity7-apt-pin keep out until the PPA has its rebuild. The base is
+##  updated with the next change of the metapackage. With i386 builds of GTK 3
+##  and IBus in the PPA, g-unity7-desktop must also install next to their i386
+##  libraries, which Steam and Wine install (Multi-Arch: same needs the same
+##  version for each architecture).
 ##
 ##    podman run --rm -v "$PWD":/work:ro,Z docker.io/library/ubuntu:26.10 \
 ##      /work/tests/staging/check.sh [staging|main] [<series>]
@@ -117,10 +120,32 @@ versions() {
 		{ gsub(/ /, "", $2) }
 		(index($3, ppa) > 0) == (want == "ppa") { print $2 }'
 }
+## inst_version <package>: print the version of <package> that the simulation on
+##  standard input installs
+inst_version() {
+	awk -v p="$1" '$1 == "Inst" && $2 == p { v = ($3 ~ /^\[/) ? $4 : $3; gsub(/[()]/, "", v); print v }'
+}
+## installed_alternative <group>: print the first alternative after the first
+##  one of <group> that the simulation installs
+installed_alternative() {
+	local alternatives alternative
+	IFS='|' read -ra alternatives <<< "$1"
+	for alternative in "${alternatives[@]:1}"; do
+		read -r alternative _ <<< "${alternative}"
+		alternative=${alternative%:any}
+		if [[ -n $(inst_version "${alternative}" <<< "${simulation}") ]]; then
+			echo "${alternative}"
+			return
+		fi
+	done
+}
 relation_re='^([a-z0-9.+-]+)(:any)? \(([<>=]+) ([^)]+)\)$'
 checked=0
 ## The relations whose base an Ubuntu version has passed: "<package> <version>"
 outdated=()
+## The relations whose first alternative apt leaves out for another one that
+##  another package pulls in: "<package> (<alternative> instead)"
+pulled_in=()
 while read -r field group; do
 	first=${group%%|*}
 	first=${first% }
@@ -142,21 +167,44 @@ while read -r field group; do
 	while read -r v; do
 		! dpkg --compare-versions "${v}" ge "${version}" || outdated+=( "${package} ${v}" )
 	done < <(versions "${package}" ubuntu)
-	installed=$(awk -v p="${package}" '$1 == "Inst" && $2 == p { v = ($3 ~ /^\[/) ? $4 : $3; gsub(/[()]/, "", v); print v }' \
-		<<< "${simulation}")
+	installed=$(inst_version "${package}" <<< "${simulation}")
+	other=
 	if [[ -z ${installed} ]]; then
-		problems+=( "${field}: it does not install ${package} for ${group}" )
+		other=$(installed_alternative "${group}")
+		if [[ -z ${other} ]]; then
+			problems+=( "${field}: it does not install ${package} for ${group}" )
+			continue
+		fi
+		## Another package pulls in another alternative, which satisfies the
+		##  group: the first one must come in its G Unity⁷ version when asked for
+		if ! explicit=$(apt-get -s install g-unity7-desktop "${package}" 2>&1); then
+			echo "${explicit}"
+			problems+=( "${field}: apt cannot install ${package} with g-unity7-desktop" )
+			continue
+		fi
+		installed=$(inst_version "${package}" <<< "${explicit}")
+		if [[ -z ${installed} ]]; then
+			problems+=( "${field}: it does not install ${package} even when asked for" )
+			continue
+		fi
+	fi
 	## Also with an outdated base: the pins must bring the G Unity⁷ version
-	elif [[ ${installed} != *"+${VERSION_TAG}."* ]]; then
+	if [[ ${installed} != *"+${VERSION_TAG}."* ]]; then
 		problems+=( "${field}: it installs ${package} ${installed} instead of the G Unity⁷ version for ${first}" )
 	elif ! dpkg --compare-versions "${installed}" "${op}" "${version}"; then
 		problems+=( "${field}: it installs ${package} ${installed}, which does not satisfy ${first}" )
+	elif [[ -n ${other} ]]; then
+		pulled_in+=( "${package} (${other} instead)" )
 	fi
 done < <(for field in Depends Recommends Breaks; do relations "${field}" | sed "s/^/${field} /"; done)
 [[ ${checked} -gt 0 ]] || problems+=( "g-unity7-desktop has no relation with a G Unity⁷ version" )
 if [[ ${#outdated[@]} -gt 0 ]]; then
 	list=$(printf '%s\n' "${outdated[@]}" | sort -u | paste -sd, - | sed 's/,/, /g')
 	echo "::warning::Ubuntu has passed the base of these relations of g-unity7-desktop: ${list}. The pins of g-unity7-apt-pin keep the G Unity⁷ versions; update the bases with the next change of the metapackage (local/g-unity7-meta/debian/control, RELATION_BASES in series/<series>.sh)."
+fi
+if [[ ${#pulled_in[@]} -gt 0 ]]; then
+	list=$(printf '%s\n' "${pulled_in[@]}" | paste -sd, - | sed 's/,/, /g')
+	echo "::warning::apt does not install the first alternative of these relations of g-unity7-desktop, because another package pulls in another alternative of the same relation: ${list}. Asked for, each comes in its G Unity⁷ version."
 fi
 
 ## i386: Steam and Wine install GTK 3 and IBus for i386
