@@ -18,6 +18,8 @@
 - The power button asks what to do instead of suspending, and the computer no
   longer suspends after 20 minutes on AC power.
 - The login screen can use the sound card again after a logout.
+- The language and regional formats chosen in Language Support apply after the
+  next login.
 - The regional formats apply also when systemd starts the settings daemon.
 - The Dash lists all recently used files and applications: Zeitgeist no longer
   drops files together with the launches of the applications that start on
@@ -129,6 +131,8 @@
 - Global menu in Firefox and Thunderbird, built from the Debian sources instead
   of the snaps, and in Eye of GNOME, Evince and Transmission (GTK 4, with its
   tray icon).
+- Eye of GNOME shows the file name only once, and GTK applications keep the
+  title in their window when Unity always shows the menus instead of it.
 - Media keys for Audacious and Rhythmbox; Audacious shows its status icon and
   notifications from the first run.
 - MATE Terminal is the default terminal, with a quicklist; the MATE screenshot,
