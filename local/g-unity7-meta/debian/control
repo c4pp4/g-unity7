@@ -217,7 +217,6 @@ Recommends:
             network-manager-pptp-gnome,
             onboard,
             orca,
-            overlay-scrollbar-gtk2,
             packagekit,
             pcmciautils,
             plymouth-theme-ubuntu-unity,
