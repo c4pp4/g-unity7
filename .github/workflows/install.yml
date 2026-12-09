@@ -41,8 +41,11 @@ jobs:
         ppa: [staging, main]
     steps:
       - run: |
-          for i in 1 2 3; do apt-get update -qq && break; [ "$i" -lt 3 ] || exit 1; sleep 60; done
-          apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null
+          for i in 1 2 3; do
+            apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null && break
+            [ "$i" -lt 3 ] || exit 1
+            sleep 60
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
