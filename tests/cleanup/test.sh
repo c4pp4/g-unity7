@@ -103,6 +103,20 @@ use_repositories() {
 	apt-get update -qq 2>/dev/null
 }
 
+## apt_archive <command> [<argument>...]: apt-get update and then apt-get with
+##  the command, from the Ubuntu archive. Both are tried again after a minute:
+##  they fail while the Ubuntu mirror syncs. Only the output of a failed try is
+##  shown, on stderr.
+apt_archive() {
+	local i
+	for i in 1 2 3; do
+		{ apt-get update -qq && apt-get -qq "$@"; } > /tmp/apt.log 2>&1 && return 0
+		cat /tmp/apt.log >&2
+		[[ ${i} -lt 3 ]] || exit 1
+		sleep 60
+	done
+}
+
 ## The packages whose state the scenarios print
 state_packages=()
 
@@ -145,8 +159,7 @@ run() {
 ##  installed helper of the cleanup, and the fake snap and systemctl
 setup_common() {
 	[[ -z ${series} ]] || "${work}"/tests/switch-series.sh "${series}"
-	apt-get update -qq 2>/dev/null
-	apt-get install -y -qq --no-install-recommends apt-utils python3 >/dev/null 2>&1
+	apt_archive install -y --no-install-recommends apt-utils python3
 	if [[ -f ${meta}/copy-snap-profiles ]]; then
 		install -D -m 755 "${meta}"/copy-snap-profiles /usr/libexec/g-unity7/copy-snap-profiles
 	fi
@@ -203,10 +216,10 @@ setup_common() {
 group_alternatives() {
 	local repo=${repos}/alternatives all base before raw
 	## Czech: the translated "  Candidate: " of apt-cache policy
-	apt-get install -y -qq locales >/dev/null 2>&1
+	apt_archive install -y locales
 	sed -i 's/^# *cs_CZ.UTF-8/cs_CZ.UTF-8/' /etc/locale.gen
 	locale-gen >/dev/null 2>&1
-	(cd /tmp && apt-get download -qq apt >/dev/null 2>&1 && dpkg-deb -x apt_*.deb /tmp/aptdeb \
+	(cd /tmp && apt_archive download apt && dpkg-deb -x apt_*.deb /tmp/aptdeb \
 		&& install -D -m 644 /tmp/aptdeb/usr/share/locale/cs/LC_MESSAGES/apt.mo \
 			/usr/share/locale/cs/LC_MESSAGES/apt.mo)
 
@@ -918,7 +931,7 @@ group_snaps() {
 ##  its rebuild, without and with 51g-unity7-unattended-upgrades
 group_pin() {
 	local ppa=${repos}/pin-ppa security=${repos}/pin-security conf=51g-unity7-unattended-upgrades
-	apt-get install -y -qq --no-install-recommends unattended-upgrades >/dev/null 2>&1
+	apt_archive install -y --no-install-recommends unattended-upgrades
 	## On a development release, unattended-upgrades runs only in the last three
 	##  weeks before the release (DevRelease "auto"); it runs here as after it
 	echo 'Unattended-Upgrade::DevRelease "true";' > /etc/apt/apt.conf.d/99test-devrelease
