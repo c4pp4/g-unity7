@@ -1,7 +1,7 @@
 ## Test g-unity7-cleanup and the apt configuration of g-unity7-apt-pin with
-##  dummy packages in Ubuntu containers (tests/cleanup), test lp.py, approve.py
-##  and plan.sh (tests/scripts), and check the shell and Python scripts and the
-##  workflows for errors.
+##  dummy packages in Ubuntu containers (tests/cleanup), test lp.py, approve.py,
+##  dep3.py and plan.sh (tests/scripts), and check the shell and Python scripts
+##  and the workflows for errors.
 name: Tests
 
 on:

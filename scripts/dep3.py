@@ -2,6 +2,7 @@
 """Convert an overlay patch (git format-patch or plain diff) to a DEP-3 patch."""
 
 import argparse
+import email.header
 import email.utils
 import re
 import sys
@@ -39,7 +40,8 @@ def parse_header(head):
     while i < len(head) and head[i].strip():
         line = head[i].rstrip("\n")
         if line.startswith("From: "):
-            author = line[6:].strip()
+            ## git format-patch encodes a name with non-ASCII characters (RFC 2047)
+            author = str(email.header.make_header(email.header.decode_header(line[6:].strip())))
         elif line.startswith("Date: "):
             date = line[6:].strip()
         elif line.startswith("Subject: "):
@@ -83,7 +85,7 @@ def main():
     parser.add_argument("--name", required=True, help="patch file name")
     parser.add_argument("--origin", required=True, help="Origin URL of the patch")
     parser.add_argument("--author", required=True, help="author when the patch has none")
-    parser.add_argument("--email", required=True, help="email address added to an author without one")
+    parser.add_argument("--email", required=True, help="email address of --author, added to its name")
     parser.add_argument("--description", help="description of a patch without a header")
     args = parser.parse_args()
 
@@ -99,7 +101,9 @@ def main():
             if line.strip() and line.strip() != "---" and not is_diffstat(line)]
     if not author:
         author = args.author
-    if "<" not in author:
+    ## Only the address of --author is known; another author without one keeps
+    ##  the bare name
+    if author == args.author:
         author = f"{author} <{args.email}>"
 
     out = [f"Description: {subject}\n"]
