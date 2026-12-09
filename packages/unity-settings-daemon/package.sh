@@ -17,6 +17,11 @@ debian_edit() {
 	sed -i -e "s/^\( *\)pulseaudio\(,\?\)$/\1pipewire-pulse | pulseaudio\2/" debian/control || return 1
 	grep -q "^ *pipewire-pulse | pulseaudio,\?$" debian/control || return 1
 
+	# The xrandr plugin maps the touchscreen with /usr/bin/xinput and aborts #
+	#  when it cannot start it #
+	sed -i -e "s/^\( *\)unity-settings-daemon-schemas (>= \${source:Version}),$/&\n\1xinput,/" debian/control || return 1
+	grep -q "^ *xinput,$" debian/control || return 1
+
 	# debian/unity-settings-daemon.install moved usr/libexec to #
 	#  usr/lib/unity-settings-daemon, but the compiled paths kept /usr/libexec: the #
 	#  daemon that unity-greeter starts, the localeexec script, the fallback mount #
